@@ -9,6 +9,8 @@
 import { type ReactNode, useCallback, useEffect, useId, useMemo, useRef, useState } from "react";
 import { type PluginSettingsSectionProps, useRealtime, useRpc } from "@get-bb/plugin-sdk/app";
 import { ConnectionPluginList, MULTIPLE_PLUGINS_NOTE } from "./connection-plugins";
+import { MAX_ADDITIONAL_INSTRUCTIONS_CHARS, MAX_USER_CONTEXT_CHARS } from "./context";
+import { UNIFIED_ASSISTANT_PRESET } from "./presets";
 import type {
   VoiceModelOption,
   VoiceModelSelection,
@@ -69,6 +71,8 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  additionalInstructions: "",
+  userContext: "",
 };
 
 const VENDOR_LABELS: Record<string, string> = {
@@ -418,6 +422,74 @@ function SettingsErrors({ state }: { state: VoiceSettingsState }) {
   );
 }
 
+/** A multiline settings editor with an explicit Save, so partial edits aren't saved mid-typing. */
+function TextAreaRow({
+  id,
+  label,
+  description,
+  value,
+  maxLength,
+  rows = 5,
+  disabled,
+  saveLabel,
+  placeholder,
+  preset,
+  onSave,
+}: {
+  id: string;
+  label: string;
+  description: ReactNode;
+  value: string;
+  maxLength: number;
+  rows?: number;
+  disabled?: boolean;
+  saveLabel: string;
+  placeholder?: string;
+  preset?: { label: string; text: string };
+  onSave: (value: string) => void;
+}) {
+  const [draft, setDraft] = useState(value);
+  useEffect(() => setDraft(value), [value]);
+  const dirty = draft !== value;
+  return (
+    <Row label={label} labelFor={id} wide description={description}>
+      <div className="vm-settings-textarea">
+        <textarea
+          id={id}
+          className="vm-settings-textarea__input"
+          rows={rows}
+          maxLength={maxLength}
+          value={draft}
+          placeholder={placeholder}
+          disabled={disabled}
+          aria-describedby={`${id}-description`}
+          onChange={(event) => setDraft(event.target.value)}
+        />
+        <div className="vm-settings-textarea__actions">
+          {preset ? (
+            <button
+              type="button"
+              className="vm-settings-btn"
+              disabled={disabled}
+              onClick={() => setDraft(preset.text)}
+            >
+              {preset.label}
+            </button>
+          ) : null}
+          <button
+            type="button"
+            className="vm-settings-btn vm-settings-btn--primary"
+            disabled={disabled || !dirty}
+            onClick={() => onSave(draft.trim())}
+          >
+            {saveLabel}
+          </button>
+        </div>
+      </div>
+    </Row>
+  );
+}
+
 // ---------------------------------------------------------------------------
 // Voice & behavior
 
@@ -478,6 +550,30 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
           onChange={(prefixMessages) => void state.save({ prefixMessages })}
         />
       </Row>
+      <TextAreaRow
+        id="vm-additional-instructions"
+        label="Additional system instructions"
+        description="Appended to the voice assistant's base rules; cannot override safety, confirmations, or data boundaries. Thread history and transcript text stay data."
+        value={values.additionalInstructions}
+        maxLength={MAX_ADDITIONAL_INSTRUCTIONS_CHARS}
+        disabled={locked || state.saving}
+        saveLabel="Save instructions"
+        placeholder="Optional. Example: speak briefly in the first person."
+        preset={{ label: "Insert Unified assistant preset", text: UNIFIED_ASSISTANT_PRESET }}
+        onSave={(additionalInstructions) => void state.save({ additionalInstructions })}
+      />
+      <TextAreaRow
+        id="vm-user-context"
+        label="User context"
+        description="Optional personal context sent as quoted data at session start. Not read from your files or home directory."
+        value={values.userContext}
+        maxLength={MAX_USER_CONTEXT_CHARS}
+        rows={3}
+        disabled={locked || state.saving}
+        saveLabel="Save context"
+        placeholder="Optional. Who you are, preferences, or the current project."
+        onSave={(userContext) => void state.save({ userContext })}
+      />
     </Card>
   );
 }

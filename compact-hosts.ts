@@ -1,3 +1,5 @@
+import type { NewThreadVoiceSelection } from "./new-thread";
+
 /**
  * Where the voice button goes in bb's compact composer.
  *
@@ -12,13 +14,15 @@
 /** What a compact host needs to know about one of bb's composers. */
 export interface CompactComposer {
   readonly key: string;
-  readonly scope: { readonly kind: string; readonly threadId?: string };
+  readonly scope: { readonly kind: string; readonly threadId?: string; readonly projectId?: string | null };
   readonly layout: "compact" | "expanded";
   readonly isEmpty: boolean;
   readonly isRunning: boolean;
   /** Missing on bb versions (and test stubs) that predate the field. */
   readonly isSubmitting?: boolean;
   readonly isAttaching?: boolean;
+  /** New-thread composer's picker snapshot, used when it becomes the first task. */
+  readonly selection?: NewThreadVoiceSelection | null;
 }
 
 /**
@@ -36,7 +40,10 @@ export function composerCanStart(
 /** One voice button and the compact form it belongs in, by index. */
 export interface CompactHost {
   readonly key: string;
-  readonly threadId: string;
+  readonly threadId: string | null;
+  /** True for the new-thread compose screen, whose thread is created later. */
+  readonly newThread: boolean;
+  readonly selection?: NewThreadVoiceSelection | null;
   readonly canStart: boolean;
   readonly compactIndex: number;
   readonly compactCount: number;
@@ -47,13 +54,20 @@ export interface CompactThreadComposer extends CompactComposer {
   readonly scope: { readonly kind: "thread"; readonly threadId: string };
 }
 
+export interface CompactNewThreadComposer extends CompactComposer {
+  readonly scope: { readonly kind: "new-thread"; readonly projectId?: string | null };
+}
+
+export type CompactHostComposer = CompactThreadComposer | CompactNewThreadComposer;
+
 /** The composers on screen that bb is drawing compact, and that we can host. */
 export function compactThreadComposers(
   composers: readonly CompactComposer[],
-): CompactThreadComposer[] {
+): CompactHostComposer[] {
   return composers.filter(
-    (composer): composer is CompactThreadComposer =>
-      composer.layout === "compact" && composer.scope.kind === "thread" && !!composer.scope.threadId,
+    (composer): composer is CompactHostComposer =>
+      composer.layout === "compact" &&
+      ((composer.scope.kind === "thread" && !!composer.scope.threadId) || composer.scope.kind === "new-thread"),
   );
 }
 
@@ -72,11 +86,26 @@ export function planCompactHosts(
 ): CompactHost[] | null {
   const compact = compactThreadComposers(composers);
   if (compact.length !== 1 || formCount !== 1) return null;
-  return compact.map((composer, index) => ({
-    key: composer.key,
-    threadId: composer.scope.threadId,
-    canStart: composerCanStart(composer),
-    compactIndex: index,
-    compactCount: compact.length,
-  }));
+  return compact.map((composer, index) => {
+    const canStart = composerCanStart(composer);
+    if (composer.scope.kind === "new-thread") {
+      return {
+        key: composer.key,
+        threadId: null,
+        newThread: true,
+        selection: composer.selection ?? null,
+        canStart,
+        compactIndex: index,
+        compactCount: compact.length,
+      };
+    }
+    return {
+      key: composer.key,
+      threadId: composer.scope.threadId,
+      newThread: false,
+      canStart,
+      compactIndex: index,
+      compactCount: compact.length,
+    };
+  });
 }

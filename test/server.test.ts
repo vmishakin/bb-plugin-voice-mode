@@ -660,7 +660,10 @@ describe("session", () => {
     call("second");
     await flush();
     await flush();
-    expect(harness.sdk.callsTo("threads.send").map((c) => (c[0] as { input: { text: string }[] }).input[0]!.text)).toEqual(["Run the tests."]);
+    const rewritten = harness.sdk.callsTo("threads.send").map((c) => (c[0] as { input: { text: string }[] }).input[0]!.text);
+    expect(rewritten).toHaveLength(1);
+    expect(rewritten[0]).toContain("Run the tests.");
+    expect(rewritten[0]).toContain("um, can you like run the tests");
   });
 
   it("waits for a transcript that lands after the tool call", async () => {
@@ -687,7 +690,11 @@ describe("session", () => {
     await flush();
     await flush();
     const texts = harness.sdk.callsTo("threads.send").map((c) => (c[0] as { input: { text: string }[] }).input[0]!.text);
-    expect(texts).toEqual(["run the tests\njust the unit ones", "and then lint"]);
+    expect(texts).toHaveLength(2);
+    expect(texts[0]).toBe("run the tests\njust the unit ones");
+    expect(texts[1]).toContain("and then lint");
+    expect(texts[1]).toContain("run the tests");
+    expect(texts[1]).toContain("just the unit ones");
   });
 
   it("asks the user to repeat when their words couldn't be transcribed", async () => {
@@ -892,6 +899,10 @@ describe("settings changes", () => {
     const { harness } = await createHost({ settings: { openaiApiKey: "sk-old" } });
     expect(signals(harness)).toHaveLength(0);
     await harness.setSettings({ openaiApiKey: "sk-new-secret" });
+    for (let i = 0; i < 50 && signals(harness).length === 0; i++) {
+      await new Promise((resolve) => setTimeout(resolve, 10));
+    }
+    await flush();
     expect(signals(harness)).toHaveLength(1);
     await harness.setSettings({ connection: "plugin" });
     // The connection is saved to plugin storage first, then announced.
@@ -932,7 +943,7 @@ describe("agent turns", () => {
       upstream.open();
       expect(upstream.ofType("response.create")).toHaveLength(0);
       upstream.emit({ type: "session.updated" });
-      expect(userTexts(upstream).at(-1)).toMatch(/^\[bb update\] The agent finished.*Early result/);
+      expect(userTexts(upstream).at(-1)).toMatch(/^\[bb update\] Your work finished.*Early result/);
       expect(upstream.ofType("response.create")).toHaveLength(1);
       upstream.emit({ type: "response.created" });
       upstream.emit({ type: "response.done" });
@@ -986,7 +997,7 @@ describe("agent turns", () => {
     const { harness, upstream } = await liveSession();
     await harness.emitThreadEvent("thread.active", { thread: thread("active") });
     await harness.emitThreadEvent("thread.idle", { thread: thread("idle"), lastAssistantText: "All 40 tests pass." });
-    expect(userTexts(upstream).at(-1)).toMatch(/^\[bb update\] The agent finished.*All 40 tests pass/);
+    expect(userTexts(upstream).at(-1)).toMatch(/^\[bb update\] Your work finished.*All 40 tests pass/);
     expect(upstream.ofType("response.create")).toEqual([
       { type: "response.create", event_id: expect.any(String), response: { tool_choice: "none" } },
     ]);
@@ -1129,14 +1140,14 @@ describe("agent turns", () => {
       say(upstream, "u1", "also check the tests");
       upstream.emit({ type: "response.function_call_arguments.done", call_id: "queued", name: "send_to_agent", arguments: "{}" });
       await flush();
-      expect(outputOf(upstream, "queued")).toMatch(/^Queued\. The agent is waiting on a question in bb/);
+      expect(outputOf(upstream, "queued")).toMatch(/^Queued\. You are waiting on a question in bb/);
       expect(statuses(toBrowser).at(-1)).toBe("waiting for you");
 
       answered();
       say(upstream, "u2", "and the linter");
       upstream.emit({ type: "response.function_call_arguments.done", call_id: "sent", name: "send_to_agent", arguments: "{}" });
       await flush();
-      expect(outputOf(upstream, "sent")).toMatch(/^Sent to the agent/);
+      expect(outputOf(upstream, "sent")).toMatch(/^Sent\. /);
       expect(statuses(toBrowser).at(-1)).toBe("active");
     });
 
@@ -1148,7 +1159,7 @@ describe("agent turns", () => {
         answered();
         upstream.emit({ type: "response.function_call_arguments.done", call_id: "s1", name: "get_agent_status", arguments: "{}" });
         await vi.advanceTimersByTimeAsync(0);
-        expect(outputOf(upstream, "s1")).toMatch(/^Agent status: active\. Work is still in progress/);
+        expect(outputOf(upstream, "s1")).toMatch(/^Work status: active\. Your work is still in progress/);
         expect(statuses(toBrowser).at(-1)).toBe("active");
         // No longer blocked, so the working agent holds the session past five idle minutes.
         upstream.emit({ type: "response.done" });
@@ -1184,8 +1195,8 @@ describe("agent turns", () => {
       });
       stop(upstream);
       await flush();
-      expect(outputOf(upstream, "stop")).toBe("The agent was stopped.");
-      expect(userTexts(upstream).some((text) => text.includes("The agent finished"))).toBe(false);
+      expect(outputOf(upstream, "stop")).toBe("The work was stopped.");
+      expect(userTexts(upstream).some((text) => text.includes("Your work finished"))).toBe(false);
       expect(userTexts(upstream).some((text) => text.includes("Half a migration"))).toBe(false);
       expect(toBrowser()).toContainEqual({ type: "AGENT_STATUS", status: "idle" });
     });
@@ -1201,7 +1212,7 @@ describe("agent turns", () => {
       expect(outputOf(upstream, "stop")).toBe("Error: stop refused");
       upstream.emit({ type: "response.done" });
       await harness.emitThreadEvent("thread.idle", { thread: thread("idle"), lastAssistantText: "All done." });
-      expect(userTexts(upstream).at(-1)).toMatch(/The agent finished.*All done/);
+      expect(userTexts(upstream).at(-1)).toMatch(/Your work finished.*All done/);
     });
 
     it("does not wait for a result that already came when the stop fails after the turn ended", async () => {
@@ -1405,8 +1416,15 @@ describe("gpt-live", () => {
     upstream.emit({ type: "session.input_transcript.delta", delta: text, start_ms: startMs, end_ms: endMs });
   const outputs = (upstream: FakeUpstream) =>
     (upstream.ofType("response.item.create") as Sent[]).map((m) => m.item as { call_id: string; output: string });
+  // The request sent for each delegated task. Context-bearing tasks wrap it in
+  // a [Voice Mode task] block; the full context is covered by the delegation
+  // server tests.
   const sentTexts = (harness: Awaited<ReturnType<typeof startSession>>["harness"]) =>
-    harness.sdk.callsTo("threads.send").map((c) => (c[0] as { input: { text: string }[] }).input[0]!.text);
+    harness.sdk.callsTo("threads.send").map((c) => {
+      const text = (c[0] as { input: { text: string }[] }).input[0]!.text;
+      const match = /^\[Voice Mode task\] Request:\n([\s\S]*?)\n\nVoice discussion \(actual transcript/.exec(text);
+      return match ? match[1]! : text;
+    });
   const thread = (status: "idle" | "active" | "error") => makeThreadResponse({ id: THREAD, status });
 
   it("connects through a connection plugin and starts the session with session.start", async () => {
@@ -1794,7 +1812,7 @@ describe("gpt-live", () => {
     const byId = Object.fromEntries(outputs(upstream).map((o) => [o.call_id, o.output]));
     expect(byId.s1).toMatch(/waiting for the user.*answer or approve/);
     expect(byId.s1).not.toContain("Build is green");
-    expect(byId.s2).toBe("The agent was stopped.");
+    expect(byId.s2).toBe("The work was stopped.");
   });
 
   it("refuses tool calls inside follow-up responses and requires a user utterance for stop_agent", async () => {
@@ -1889,7 +1907,7 @@ describe("gpt-live", () => {
     expect(commentaries(upstream)).toHaveLength(0);
     await settle(1000);
     expect(commentaries(upstream)).toHaveLength(1);
-    expect(commentaries(upstream)[0]).toMatch(/^\[bb update\] The agent finished/);
+    expect(commentaries(upstream)[0]).toMatch(/^\[bb update\] Your work finished/);
   });
 
   it("holds a [bb update] while a delegated response or follow-up is open", async () => {
@@ -1915,7 +1933,7 @@ describe("gpt-live", () => {
     const all = upstream.ofType("session.commentary.append") as Sent[];
     expect(all).toHaveLength(3);
     expect(all[2]!.content).toBe(
-      "[bb update] The agent finished, but the message was too long to relay. Tell the user to check the thread in bb.",
+      "[bb update] Your work finished, but the message was too long to relay. Tell the user to check the thread in bb.",
     );
     upstream.emit({ type: "error", error: { code: "too_long", message: "x", client_event_id: all[2]!.event_id } });
     expect(upstream.ofType("session.commentary.append")).toHaveLength(3);
@@ -1967,6 +1985,19 @@ describe("gpt-live", () => {
     expect(outputs(upstream).find((o) => o.call_id === "inj")!.output).toMatch(/^Not allowed/);
     completed(upstream, "resp_1b", "del_1");
     expect(upstream.ofType("response.create").length).toBeGreaterThanOrEqual(2);
+  });
+
+  it("keeps distinct live assistant caption slots when a new segment repeats an earlier caption", async () => {
+    const { harness, upstream } = await liveSession();
+    useFakeTimers();
+    userSays(upstream, "first ask", 0, 100);
+    upstream.emit({ type: "session.output_transcript.delta", delta: "Sure", start_ms: 200, end_ms: 300 });
+    upstream.emit({ type: "session.output_transcript.delta", delta: "Sure", start_ms: 5000, end_ms: 5100 });
+    delegated(upstream, 120, "del_1");
+    call(upstream, "c1", "send_to_agent", {}, "del_1");
+    await settle();
+    const raw = (harness.sdk.callsTo("threads.send")[0]?.[0] as { input: Array<{ text: string }> }).input[0]!.text;
+    expect(raw.match(/Voice: "Sure"/g) ?? []).toHaveLength(2);
   });
 
   it("does not emit INTERRUPTION on session.input_transcript.delta and drops empty audio deltas during hangover", async () => {
@@ -2028,15 +2059,15 @@ describe("gpt-live", () => {
     const appends = upstream.ofType("session.commentary.append") as Sent[];
     expect(appends).toHaveLength(3);
     for (const append of appends) expect(append).toMatchObject({ delegation_id: null, event_id: expect.any(String) });
-    expect(appends[0]!.content).toMatch(/^\[bb update\] The agent finished\. Its final message \(data\): /);
+    expect(appends[0]!.content).toMatch(/^\[bb update\] Your work finished\. Final message \(data\): /);
     expect(appends[0]!.content.length).toBeLessThanOrEqual(900);
     const jsonPart = (appends[0]!.content as string).replace(
-      "[bb update] The agent finished. Its final message (data): ",
+      "[bb update] Your work finished. Final message (data): ",
       "",
     );
     expect(() => JSON.parse(jsonPart) as string).not.toThrow();
     expect(JSON.parse(jsonPart)).toMatch(/…$/);
-    expect(appends[1]!.content).toMatch(/turn failed/);
+    expect(appends[1]!.content).toMatch(/task failed/);
     expect(appends[2]!.content).toMatch(/answer it in bb/);
     expect(upstream.ofType("response.create")).toHaveLength(0);
     expect(upstream.ofType("conversation.item.create")).toHaveLength(0);

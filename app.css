@@ -600,3 +600,51 @@
     transition: none;
   }
 }
+
+/* Multiline settings editors (voice instructions and user context). */
+.vm-settings-textarea {
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+  width: 100%;
+}
+
+.vm-settings-textarea__input {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 84px;
+  padding: 8px 10px;
+  border: 1px solid var(--input, var(--border));
+  border-radius: var(--radius-md, 6px);
+  background: var(--background);
+  color: var(--foreground);
+  font: inherit;
+  font-size: 13px;
+  line-height: 1.45;
+  resize: vertical;
+  outline: none;
+  transition:
+    border-color 120ms ease,
+    box-shadow 120ms ease;
+}
+
+.vm-settings-textarea__input::placeholder {
+  color: var(--subtle-foreground, var(--muted-foreground));
+}
+
+.vm-settings-textarea__input:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 2px;
+}
+
+.vm-settings-textarea__input:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+.vm-settings-textarea__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8px;
+}

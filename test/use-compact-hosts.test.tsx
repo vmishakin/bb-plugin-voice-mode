@@ -29,7 +29,7 @@ function compactForm() {
 let root: Root;
 let container: HTMLElement;
 /** What each render returned, and whether it logged while rendering. */
-let renders: Array<{ threads: string[] | null; warnedInRender: boolean }>;
+let renders: Array<{ threads: Array<string | null> | null; warnedInRender: boolean }>;
 let warn: ReturnType<typeof vi.spyOn>;
 
 function Probe({ composers }: { composers: readonly CompactComposer[] }): ReactNode {
@@ -163,10 +163,13 @@ describe("useCompactHosts", () => {
     }
   });
 
-  it("watches the DOM only while a compact thread composer exists", async () => {
+  it("watches the DOM only while a compact hostable composer exists", async () => {
     const observe = vi.spyOn(MutationObserver.prototype, "observe");
     const disconnect = vi.spyOn(MutationObserver.prototype, "disconnect");
-    render([composer("c1", "thr_a", { layout: "expanded" }), composer("c2", "", { scope: { kind: "new-thread" } })]);
+    render([
+      composer("c1", "thr_a", { layout: "expanded" }),
+      composer("c2", "", { scope: { kind: "queued-message", threadId: "thr_a" } }),
+    ]);
     expect(observe).not.toHaveBeenCalled();
 
     render([composer("c1", "thr_a")]);

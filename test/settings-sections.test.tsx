@@ -32,6 +32,8 @@ const snapshot = (overrides: Partial<VoiceSettingsSnapshot> = {}): VoiceSettings
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  additionalInstructions: "",
+  userContext: "",
   hasOpenaiApiKey: false,
   secretStorageMode: "file",
   detectedPlugins: [],
@@ -98,9 +100,16 @@ describe("Voice & behavior", () => {
   };
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')!;
 
-  it("shows the saved values in four plainly labelled rows", async () => {
+  it("shows the saved values in six plainly labelled rows", async () => {
     await mount(snapshot({ voice: "cedar", widgetStyle: "compact", messageText: "rewritten", prefixMessages: true }));
-    expect(labels()).toEqual(["Voice", "Sidebar widget", "Messages to agent", "Tag spoken messages"]);
+    expect(labels()).toEqual([
+      "Voice",
+      "Sidebar widget",
+      "Messages to agent",
+      "Tag spoken messages",
+      "Additional system instructions",
+      "User context",
+    ]);
     expect(select("vm-voice").value).toBe("cedar");
     expect(select("vm-widget-style").value).toBe("compact");
     expect(select("vm-message-text").value).toBe("rewritten");

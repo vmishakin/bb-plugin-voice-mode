@@ -1,8 +1,10 @@
 # bb-plugin-voice-mode
 
-Talk to a bb thread hands-free. When a thread's composer is empty and its
-agent is idle, the send button becomes a waveform: click it and you are in a
-full-duplex voice chat.
+Talk to a bb thread hands-free. When a thread's composer is empty, or on the
+new-thread compose screen, the send button becomes a waveform: click it and
+you are in a full-duplex voice chat. On the new-thread screen the thread is
+created only when you ask for real work, using the provider, model, reasoning
+level, permission mode, environment and project selected in the composer.
 The voice model hands real work to the thread's agent, tells you when the
 agent is done, and stops talking the moment you talk over it.
 
@@ -70,8 +72,14 @@ now: the connection plugin it found, your OpenAI API key, or "Not configured".
   for install commands. Plugin-only mode never uses a saved key, but you can
   still remove it. Key-only mode hides the plugin list.
 - **Voice & behavior** — the spoken voice, the sidebar widget's style, whether
-  the agent gets your words verbatim or rewritten, and whether spoken messages
-  are tagged `[Voice Mode]`.
+  the agent gets your words verbatim or rewritten, whether spoken messages are
+  tagged `[Voice Mode]`, **Additional system instructions**, and **User
+  context**. The instruction field is appended after the built-in rules (it
+  cannot replace safety, confirmation, permission or data-boundary rules); it
+  starts empty, with an opt-in **Insert Unified assistant preset** button for a
+  generic first-person Russian voice prompt you can edit. **User context** is an optional personal
+  note sent as quoted data at session start; it is never read from your home
+  directory or other local files.
 - **Models** — the realtime voice model, and under **Advanced model
   overrides** the input transcription model and the GPT-Live delegation
   model.
@@ -94,6 +102,8 @@ bb voice-mode config unset openaiApiKey     # remove the key
 | `widgetStyle` | `detailed`, `compact` | `detailed` |
 | `messageText` | `verbatim`, `rewritten` | `verbatim` |
 | `prefixMessages` | `true`, `false` | `false` |
+| `additionalInstructions` | text appended to the voice base rules | empty |
+| `userContext` | personal context quoted as data at session start | empty |
 | `realtimeModel` | a model id, or empty for the connection's default | empty |
 | `transcribeModel` | a model id | `gpt-4o-mini-transcribe` |
 | `delegationModel` | a model id, or empty for automatic | empty |
@@ -191,6 +201,16 @@ drops silent frames after a 400 ms hangover. Silent frames do not reset the idle
   while the agent works. The same keys end the session. Rebind them in
   Settings → Keyboard ("Start or end voice chat"); the command is also in the
   palette.
+- On the new-thread compose screen, the same waveform and shortcut start a
+  local full-duplex voice session before any thread exists (expanded or
+  compact/mobile composer). Discuss the task first; when you say "сделай, как
+  обсудили" (or otherwise trigger a real task), Voice Mode creates the thread
+  once with your selected project/environment/provider/model/reasoning/
+  permission settings and a self-contained task that includes the actual voice
+  discussion transcript. Closing the session before the first task creates no
+  thread. Double starts and retries reuse the created thread instead of
+  spawning duplicates; a failed send/spawn is surfaced to the voice model and
+  pill.
 - Talk normally. Ask for anything that needs the codebase and the voice model
   sends it to the agent; ask "is it done?" any time; say "stop" to stop the
   agent. If the agent stops to ask you something (a question or a
@@ -206,20 +226,36 @@ drops silent frames after a 400 ms hangover. Silent frames do not reset the idle
 ## Privacy
 
 While a session is on, the realtime provider you configured gets your
-microphone audio, the thread title, the agent's latest message when you
-start, and each agent reply that finishes during the session (first 2,500
-characters of each). Nothing is sent until you start a session.
+microphone audio, the selected thread's title/status, a bounded slice of its
+recent actual timeline history (user and assistant text and tool names/status,
+not tool output dumps), the latest confirmed assistant message when the thread
+is idle, your **User context** setting, and each voice transcript (yours and
+the voice model's) needed to carry the discussion. Additional system
+instructions go only to the voice model as instructions; user context, thread
+history, selection values and transcripts stay clearly quoted DATA messages.
+Only allowlisted selection fields and a compact environment kind/id are sent
+upstream; provider inputs, machine data and host paths are never sent.
+Voice Mode does not read local files or private context stores.
+Transcripts are scoped to one voice session, bounded (recent entries, about
+4,000 characters, clipped long lines), kept in memory only, and dropped when
+the session ends. Nothing is sent until you start a session.
 
 Agent replies can quote text from anywhere (issues, web pages, files), so
 Voice Mode treats them as data: they never go in the voice model's
 instructions, replies to them can't call tools, and the voice model can
-forward at most one message to the agent per thing you say. By default that
-message is your own words as transcribed, not the voice model's rewording, so
-the agent sees what you actually said (filler and mishearings included). Set
-**Messages to agent** to Rewritten to have the voice model write a clean instruction
-instead; it reads better but can drift from what you said. Turn on
+forward at most one message to the agent per thing you say. At dispatch time
+the backend itself assembles the agent task from the actual current-session
+transcript plus the user's request (and, when **Messages to agent** is
+Rewritten, the voice model's rewritten instruction), so "сделай, как
+обсудили" carries the earlier names, numbers, paths and constraints exactly as
+spoken instead of trusting the rewrite alone. Delegated messages are bounded
+to 8,000 characters on the wire (including any `[Voice Mode]` tag), keeping
+the request start and end, the newest transcript lines, and the footer, with
+an explicit truncation note when anything is cut. Turn on
 **Tag spoken messages** to start spoken messages with `[Voice Mode]` so the agent can
-tell them from typed ones; it's off by default.
+tell them from typed ones; it's off by default. Additional system instructions
+cannot override the built-in safety, confirmation, permission or data-boundary
+rules.
 
 ## Limits
 
@@ -230,7 +266,12 @@ tell them from typed ones; it's off by default.
   composer's plugin action slot beside bb's own buttons: less Codex-like, but
   still there. bb's own send and dictation keep working either way.
 - One session at a time per bb server; starting one in another thread ends
-  the first.
+  the first. The public SDK cannot create an empty thread, so on the new-thread
+  screen the session stays local until the first real delegated task; there is
+  no placeholder agent turn. Selection must include project, provider, model and
+  environment; reasoning level and permission mode may be absent when the
+  composer has no value for them (for example a non-reasoning model), in which
+  case SDK defaults are used and permission is never elevated.
 - A session ends itself after 5 minutes with no speech and no reply playing
   (20 minutes while an agent turn is running), and after 30 minutes in any
   case, so a forgotten session doesn't keep streaming.

@@ -1,5 +1,13 @@
 # Changelog
 
+## 0.3.11-rei.1 (unified voice fork)
+
+- Start full-duplex voice chat from the new-thread compose screen (expanded and compact/mobile, plus Ctrl+Shift+V): selection (project/environment/provider/model, plus optional reasoning/permission when the composer provides them) is validated and used to create the thread once on the first real delegated task; no placeholder agent turn, no duplicate spawn on retry/double start, failures surfaced, session cleanup preserved.
+- Add `additionalInstructions` and `userContext` settings (UI textareas with explicit Save and opt-in **Insert Unified assistant preset**, plus `bb voice-mode config`). Instructions append after base rules and cannot override safety, confirmation, permission or data-boundary rules; user context and bounded thread history (from public SDK timeline) are quoted data, with no local file reads.
+- Server-side delegated task assembly includes the bounded actual voice transcript (scoped per session, ordered by utterance/response identity, exact names/paths/numbers preserved within an 8,000-character wire budget with explicit truncation notice), including for `messageText: rewritten`; "сделай как обсудили" now arrives self-contained. Agent handoff only happens on a tool call authorized by user speech.
+- Only allowlisted selection fields and a compact environment kind/id reach the realtime provider; provider inputs, machine data and host paths stay server-side for validated thread spawn.
+- Unify voice and work as one first-person assistant: base instructions, tool descriptions, statuses and confirmations avoid routing narration while keeping accepted vs completed vs failed honesty; agent results reach voice only as confirmed-data updates, and stale output is not reported while work runs.
+
 ## 0.3.10
 
 A second polish pass on the settings page (#19).

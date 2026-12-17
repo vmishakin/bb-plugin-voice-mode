@@ -287,9 +287,9 @@ describe("prompts", () => {
     expect(text).toMatch(/Backchannel policy/);
     expect(text).toMatch(/Interruption policy/);
     expect(text).toMatch(/Delegation policy/);
-    expect(text).toMatch(/stop the coding agent/);
+    expect(text).toMatch(/stop the current work/);
     expect(text).toMatch(/Stay quiet unless the user is speaking to you\. Never speak into silence/);
-    expect(text).toMatch(/Wait for the backend result before confirming/);
+    expect(text).toMatch(/Wait for the confirmed result before saying something is done/);
   });
 
   it("gives the backend the send rules for the mode and the untrusted-data guardrail", () => {

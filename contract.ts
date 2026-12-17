@@ -34,6 +34,8 @@ export const VoiceSettingsSchema = z.object({
   widgetStyle: z.enum(WIDGET_STYLES),
   messageText: z.enum(MESSAGE_TEXTS),
   prefixMessages: z.boolean(),
+  additionalInstructions: z.string(),
+  userContext: z.string(),
 });
 export type VoiceSettings = z.infer<typeof VoiceSettingsSchema>;
 
@@ -43,6 +45,8 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  additionalInstructions: "",
+  userContext: "",
 };
 
 /** What the settings page reads. The API key itself never leaves the backend. */

@@ -13,7 +13,7 @@ const thread = (key: string, over: Partial<CompactComposer> = {}): CompactCompos
 describe("planCompactHosts", () => {
   it("pairs the one compact thread composer with the one compact form", () => {
     expect(planCompactHosts([thread("a")], 1)).toEqual([
-      { key: "a", threadId: "thr_a", canStart: true, compactIndex: 0, compactCount: 1 },
+      { key: "a", threadId: "thr_a", newThread: false, canStart: true, compactIndex: 0, compactCount: 1 },
     ]);
   });
 
@@ -41,20 +41,34 @@ describe("planCompactHosts", () => {
     expect(planCompactHosts([thread("a"), thread("b")], 1)).toBeNull();
   });
 
-  it("ignores new-thread and other non-thread composers", () => {
-    expect(planCompactHosts([thread("a", { scope: { kind: "new-thread" } })], 0)).toBeNull();
-    const hosts = planCompactHosts(
-      [thread("a"), thread("nt", { scope: { kind: "new-thread" } })],
-      1,
-    );
-    expect(hosts?.map((host) => host.key)).toEqual(["a"]);
-    expect(hosts?.[0]?.compactCount).toBe(1);
+  it("hosts a compact new-thread composer, and stands down when it shares the screen with a thread composer", () => {
+    const selection = {
+      projectId: "proj_1",
+      environment: { type: "project-default" },
+      providerId: "openai",
+      model: "gpt-5",
+      reasoningLevel: "high",
+      permissionMode: "accept-edits",
+    };
+    const nt = thread("nt", { scope: { kind: "new-thread", projectId: "proj_1" }, selection });
+    expect(planCompactHosts([nt], 1)).toEqual([
+      {
+        key: "nt",
+        threadId: null,
+        newThread: true,
+        selection,
+        canStart: true,
+        compactIndex: 0,
+        compactCount: 1,
+      },
+    ]);
+    expect(planCompactHosts([thread("a"), nt], 2)).toBeNull();
   });
 
   it("skips expanded composers without shifting the remaining indices", () => {
     const hosts = planCompactHosts([thread("a", { layout: "expanded" }), thread("b")], 1);
     expect(hosts).toEqual([
-      { key: "b", threadId: "thr_b", canStart: true, compactIndex: 0, compactCount: 1 },
+      { key: "b", threadId: "thr_b", newThread: false, canStart: true, compactIndex: 0, compactCount: 1 },
     ]);
   });
 
@@ -103,6 +117,6 @@ describe("compactThreadComposers", () => {
       thread("c", { scope: { kind: "new-thread" } }),
       thread("d", { scope: { kind: "thread" } }),
     ]);
-    expect(kept.map((composer) => composer.key)).toEqual(["a"]);
+    expect(kept.map((composer) => composer.key)).toEqual(["a", "c"]);
   });
 });

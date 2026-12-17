@@ -22,7 +22,17 @@ import {
   useRealtime,
   useRpc,
 } from "@get-bb/plugin-sdk/app";
-import { isLive, sessionFor, stopAllSessions, subscribeAll, undockedSession, type Phase, type VoiceSession } from "./session";
+import {
+  isLive,
+  newThreadSession,
+  sessionFor,
+  stopAllSessions,
+  subscribeAll,
+  undockedSession,
+  type Phase,
+  type VoiceSession,
+} from "./session";
+import type { NewThreadVoiceSelection } from "./new-thread";
 import { composerCanStart } from "./compact-hosts";
 import type { VoiceSettings, voiceModeRpcContract } from "./contract";
 import { MIC_BUTTON_SELECTOR, afterNextPaint, compactComposerForms } from "./dom";
@@ -121,6 +131,19 @@ const DOCK_BUTTON_IDLE = `${DOCK_BUTTON} ${IDLE}`;
 
 /** How long the pill takes to slide open from the waveform button. */
 const EXPAND_MS = 220;
+
+const STATUS_LABELS: Record<string, string> = {
+  active: "Working",
+  starting: "Starting",
+  stopping: "Stopping",
+  idle: "Ready",
+  error: "Failed",
+  "waiting for you": "Needs your answer",
+};
+
+function statusLabel(status: string): string {
+  return STATUS_LABELS[status] ?? status;
+}
 
 /**
  * Where the pill slides open from: the box the mic and waveform took up when
@@ -265,7 +288,7 @@ function VoicePill({
   // Errors are usually setup problems (no key, no connection plugin), so say
   // what went wrong in the pill rather than only in a tooltip.
   const status = phase === "error" ? caption || "Voice error" : muted && micActive ? "Muted" : LABELS[phase];
-  const detail = [agentStatus ? `Agent: ${agentStatus}` : "", caption].filter(Boolean).join("\n");
+  const detail = [agentStatus ? `Status: ${statusLabel(agentStatus)}` : "", caption].filter(Boolean).join("\n");
 
   return (
     <div
@@ -320,13 +343,33 @@ function VoicePill({
  */
 function ComposerVoice() {
   const composer = useComposer();
-  const threadId = composer.scope.kind === "thread" ? composer.scope.threadId : null;
   // bb renders no plugin composer actions in its compact composer, so nothing
   // here mounts there; CompactVoiceButtons hosts it from the app overlay.
-  if (!threadId || composer.layout === "compact") return null;
-  // Keyed by thread: bb can keep this action mounted across a thread switch,
-  // and the last thread's phase must not slide closed in the next composer.
-  return <ThreadComposerVoice key={threadId} threadId={threadId} canStart={composerCanStart(composer)} />;
+  if (composer.layout === "compact") return null;
+  if (composer.scope.kind === "thread") {
+    // Keyed by thread: bb can keep this action mounted across a thread switch,
+    // and the last thread's phase must not slide closed in the next composer.
+    return (
+      <ThreadComposerVoice
+        key={composer.scope.threadId}
+        threadId={composer.scope.threadId}
+        canStart={composerCanStart(composer)}
+      />
+    );
+  }
+  if (composer.scope.kind === "new-thread") {
+    return (
+      <ThreadComposerVoice
+        key={`new:${composer.scope.projectId ?? ""}`}
+        threadId={null}
+        newThread
+        selection={composer.selection}
+        getSelection={() => composer.selection}
+        canStart={composerCanStart(composer)}
+      />
+    );
+  }
+  return null;
 }
 
 /**
@@ -338,14 +381,18 @@ function ComposerVoice() {
  * guessing.
  */
 function CompactVoiceButtons() {
-  const hosts = useCompactHosts(useComposers());
+  const composers = useComposers();
+  const hosts = useCompactHosts(composers);
   if (!hosts) return null;
   return (
     <>
       {hosts.map((host) => (
         <ThreadComposerVoice
-          key={`${host.key}:${host.threadId}`}
+          key={`${host.key}:${host.threadId ?? "new"}`}
           threadId={host.threadId}
+          newThread={host.newThread}
+          selection={host.selection}
+          getSelection={() => composers.find((composer) => composer.key === host.key)?.selection ?? null}
           canStart={host.canStart}
           compactIndex={host.compactIndex}
           compactCount={host.compactCount}
@@ -436,7 +483,19 @@ function useSendButtonLook(ref: React.RefObject<HTMLElement | null>) {
   return look;
 }
 
-function StartVoiceButton({ session, docked }: { session: VoiceSession; docked: boolean }) {
+function StartVoiceButton({
+  session,
+  docked,
+  newThread = false,
+  selection = null,
+  getSelection = null,
+}: {
+  session: VoiceSession;
+  docked: boolean;
+  newThread?: boolean;
+  selection?: NewThreadVoiceSelection | null;
+  getSelection?: (() => NewThreadVoiceSelection | null) | null;
+}) {
   const ref = useRef<HTMLButtonElement>(null);
   const look = useSendButtonLook(ref);
   // No transitions until the copied look has painted once. bb (or a theme) can
@@ -455,7 +514,8 @@ function StartVoiceButton({ session, docked }: { session: VoiceSession; docked: 
         aria-label="Start new voice chat"
         onClick={(event) => {
           rememberExpandFrom(session, event.currentTarget, docked);
-          void session.start();
+          const liveSelection = getSelection ? getSelection() : selection;
+          void session.start(newThread ? { selection: liveSelection } : undefined);
         }}
         style={settled ? look : { ...look, transition: "none" }}
         className="inline-flex h-8 cursor-pointer items-center justify-center rounded-md bg-foreground px-2 text-background transition-[filter] duration-150 hover:brightness-90 hover:duration-0 focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring max-md:pointer-coarse:h-10 max-md:pointer-coarse:px-3"
@@ -472,19 +532,40 @@ function StartVoiceButton({ session, docked }: { session: VoiceSession; docked: 
 
 function ThreadComposerVoice({
   threadId,
+  newThread = false,
+  selection = null,
+  getSelection = null,
   canStart,
   compactIndex,
   compactCount,
 }: {
-  threadId: string;
+  threadId: string | null;
+  newThread?: boolean;
+  selection?: NewThreadVoiceSelection | null;
+  getSelection?: (() => NewThreadVoiceSelection | null) | null;
   canStart: boolean;
   /** Set when the app overlay (not the composer action row) hosts this. */
   compactIndex?: number;
   compactCount?: number;
 }) {
   const inOverlay = compactIndex !== undefined && compactCount !== undefined;
-  const session = sessionFor(threadId);
-  const { phase } = useVoiceState(session);
+  // Keep this mount on the compose session it started with across THREAD
+  // binding: newThreadSession() immediately frees the slot for the next chat,
+  // and swapping now would lose the one navigation to the created thread.
+  const heldNewThreadSession = useRef<VoiceSession | null>(null);
+  if (newThread && !heldNewThreadSession.current) heldNewThreadSession.current = newThreadSession();
+  const session = newThread ? heldNewThreadSession.current! : sessionFor(threadId ?? "");
+  const state = useVoiceState(session);
+  const { phase } = state;
+  const navigate = useBbNavigate();
+  // The first delegated task created a thread: move to it so the work is
+  // visible, while the same VoiceSession keeps running and keeps its pill.
+  const navigatedTo = useRef<string | null>(null);
+  useEffect(() => {
+    if (!newThread || !state.threadId || navigatedTo.current === state.threadId) return;
+    navigatedTo.current = state.threadId;
+    navigate.toThread(state.threadId);
+  }, [newThread, state.threadId, navigate]);
   const anchor = useRef<HTMLSpanElement>(null);
   const [host, setHost] = useState<HTMLElement | null>(null);
   // bb's send group usually renders within a frame or two of this action. If
@@ -581,7 +662,7 @@ function ThreadComposerVoice({
       composerRoot?.removeAttribute(LIVE_ATTR);
       setHost(null);
     };
-  }, [threadId, compactIndex, compactCount]);
+  }, [threadId, newThread, compactIndex, compactCount]);
 
   // Empty and idle: our waveform stands in for bb's send button. Live: the
   // pill stands in for bb's mic (and for send, until you type).
@@ -595,7 +676,13 @@ function ThreadComposerVoice({
   }, [host, hideSend, showing]);
 
   const content = showStart ? (
-    <StartVoiceButton session={session} docked={!!host} />
+    <StartVoiceButton
+      session={session}
+      docked={!!host}
+      newThread={newThread}
+      selection={selection}
+      getSelection={getSelection}
+    />
   ) : (
     <VoicePill session={session} closing={closing} toStart={canStart && !!host} onClosed={() => setClosing(false)} />
   );
@@ -688,31 +775,33 @@ function FloatingPill({
   /** The user's widget style; compact when false. */
   detailed: boolean;
 }) {
-  const { phase, muted, caption, agentStatus } = useVoiceState(session);
+  const voiceState = useVoiceState(session);
+  const { phase, muted, caption, agentStatus } = voiceState;
   const navigate = useBbNavigate();
+  const threadId = voiceState.threadId ?? session.threadId ?? null;
   const micActive = phase === "listening" || phase === "speaking";
   // A session that fails while its thread is off screen says why here (the
   // session clears the error itself after a few seconds).
   const failed = phase === "error";
   const status = failed ? caption || "Voice error" : muted && micActive ? "Muted" : LABELS[phase];
-  const detail = [agentStatus ? `Agent: ${agentStatus}` : "", caption].filter(Boolean).join("\n");
+  const detail = [agentStatus ? `Status: ${statusLabel(agentStatus)}` : "", caption].filter(Boolean).join("\n");
   const statusRow = (
     <span role="status" aria-live="polite" className="inline-flex min-w-0 items-center gap-2">
       {failed ? <Glyph name="alert" className="size-4 shrink-0" /> : <LevelWave session={session} phase={phase} muted={muted && micActive} />}
       <span className="truncate text-xs font-medium text-foreground/80">{status}</span>
     </span>
   );
-  const backButton = (
+  const backButton = threadId ? (
     <button
       type="button"
       aria-label="Back to the voice chat's thread"
       title="Back to the voice chat's thread"
-      onClick={() => navigate.toThread(session.threadId)}
+      onClick={() => navigate.toThread(threadId)}
       className={cn(DOCK_BUTTON_IDLE, "shrink-0")}
     >
       <Glyph name="return" className="size-5" />
     </button>
-  );
+  ) : null;
   const controls = (
     <>
       <div title={detail || undefined} className={cn("inline-flex min-w-0 flex-1 items-center pr-2", detailed && "pl-2")}>
@@ -763,20 +852,31 @@ function FloatingPill({
       {detailed ? (
         <>
           {/* Back + the thread's name as one button: hover or click anywhere on the row. */}
-          <button
-            type="button"
-            aria-label="Back to the voice chat's thread"
-            title="Back to the voice chat's thread"
-            onClick={() => navigate.toThread(session.threadId)}
-            className="voice-mode-back-row flex w-full min-w-0 items-center gap-1 rounded-lg pr-2 text-left transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
-          >
-            <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground">
-              <Glyph name="return" className="size-5" />
-            </span>
-            <span className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-medium leading-snug text-foreground">
-              <ThreadTitle threadId={session.threadId} />
-            </span>
-          </button>
+          {threadId ? (
+            <button
+              type="button"
+              aria-label="Back to the voice chat's thread"
+              title="Back to the voice chat's thread"
+              onClick={() => navigate.toThread(threadId)}
+              className="voice-mode-back-row flex w-full min-w-0 items-center gap-1 rounded-lg pr-2 text-left transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring"
+            >
+              <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground">
+                <Glyph name="return" className="size-5" />
+              </span>
+              <span className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-medium leading-snug text-foreground">
+                <ThreadTitle threadId={threadId} />
+              </span>
+            </button>
+          ) : (
+            <div className="voice-mode-back-row flex w-full min-w-0 items-center gap-1 rounded-lg pr-2">
+              <span className="inline-flex size-8 shrink-0 items-center justify-center text-muted-foreground">
+                <Glyph name="return" className="size-5" />
+              </span>
+              <span className="line-clamp-2 min-w-0 flex-1 break-words text-xs font-medium leading-snug text-foreground">
+                New thread
+              </span>
+            </div>
+          )}
           <div className="flex w-full min-w-0 items-center gap-1">{controls}</div>
         </>
       ) : (
@@ -792,7 +892,7 @@ function FloatingPill({
 export default definePluginApp((app) => {
   app.composer.customize({
     id: "voice-mode",
-    scopes: ["thread"],
+    scopes: ["thread", "new-thread"],
     actions: [{ id: "voice-mode", component: ComposerVoice }],
   });
 
@@ -802,9 +902,14 @@ export default definePluginApp((app) => {
     // Codex's binding. Rebind or clear it in Settings → Keyboard.
     defaultShortcut: { key: "v", control: true, shift: true },
     run({ composer }) {
-      if (composer.scope.kind !== "thread") return;
-      const session = sessionFor(composer.scope.threadId);
-      void (isLive(session.state.phase) ? session.stop() : session.start());
+      if (composer.scope.kind === "thread") {
+        const session = sessionFor(composer.scope.threadId);
+        void (isLive(session.state.phase) ? session.stop() : session.start());
+        return;
+      }
+      if (composer.scope.kind !== "new-thread") return;
+      const session = newThreadSession();
+      void (isLive(session.state.phase) ? session.stop() : session.start({ selection: composer.selection }));
     },
   });
 

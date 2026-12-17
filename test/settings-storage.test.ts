@@ -18,6 +18,8 @@ const DEFAULTS = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  additionalInstructions: "",
+  userContext: "",
 };
 const LEGACY = {
   connection: "openai-api-key",
@@ -26,6 +28,8 @@ const LEGACY = {
   widgetStyle: "compact",
   messageText: "rewritten",
   prefixMessages: true,
+  additionalInstructions: "",
+  userContext: "",
 };
 
 type Host = ReturnType<typeof createFakePluginHost>;
@@ -66,9 +70,16 @@ async function modernHost(settings: Record<string, string | boolean> = {}, plugi
   return host;
 }
 
+/** A host that predates the plugin directory: no experimental_directory(). */
+function withoutDirectory(bb: BbPluginApi): BbPluginApi {
+  delete (bb.storage as { experimental_directory?: () => string }).experimental_directory;
+  return bb;
+}
+const legacyPlugin = (bb: BbPluginApi) => plugin(withoutDirectory(bb));
+
 async function legacyHost(settings: Record<string, string | boolean> = {}) {
   const host = fakeHost(settings);
-  await plugin(host.bb);
+  await legacyPlugin(host.bb);
   return host;
 }
 
@@ -236,7 +247,7 @@ describe("a host without a plugin directory", () => {
 
   it("declares only the key on the next load", async () => {
     const first = await legacyHost(LEGACY);
-    const second = await first.harness.lifecycle.reload(plugin);
+    const second = await first.harness.lifecycle.reload(legacyPlugin);
     expect(descriptors(second.harness)).toEqual(["openaiApiKey"]);
     expect(await second.harness.callRpc("settings.get", null)).toMatchObject({ voice: "cedar", hasOpenaiApiKey: true });
     await second.harness.setSettings({ openaiApiKey: null });
@@ -254,7 +265,7 @@ describe("a host without a plugin directory", () => {
 
   it("moves the key into the file once the host gains a plugin directory", async () => {
     const first = await legacyHost(LEGACY);
-    const second = await first.harness.lifecycle.reload(plugin);
+    const second = await first.harness.lifecycle.reload(legacyPlugin);
     const upgraded = await second.harness.lifecycle.reload(modernPlugin);
     expect(descriptors(upgraded.harness)).toEqual(["openaiApiKey"]);
     expect(readFileSync(keyFile(), "utf8")).toBe(SECRET);
@@ -364,6 +375,8 @@ describe("bb voice-mode config", () => {
       widgetStyle: "compact",
       messageText: "rewritten",
       prefixMessages: true,
+      additionalInstructions: "",
+      userContext: "",
       realtimeModel: "",
       transcribeModel: "gpt-4o-mini-transcribe",
       delegationModel: "",

@@ -220,6 +220,6 @@ describe("VoiceModelSelectRow grouping and latestModelsOnly", () => {
     const runtimeImports = [...src.matchAll(/^import\s+(type\s+)?(?:[^;]*?\s+from\s+)?"([^"]+)";/gms)]
       .filter((m) => !m[1])
       .map((m) => m[2]);
-    expect(runtimeImports).toEqual(["react", "@get-bb/plugin-sdk/app", "./connection-plugins"]);
+    expect(runtimeImports).toEqual(["react", "@get-bb/plugin-sdk/app", "./connection-plugins", "./context", "./presets"]);
   });
 });

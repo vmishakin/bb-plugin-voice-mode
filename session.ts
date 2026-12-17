@@ -4,6 +4,7 @@
 // time: starting a second ends the first.
 import type { BrowserToServer, ServerToBrowser } from "./server";
 import { BARGE_IN_CHUNKS, BARGE_IN_RMS, Player, startMic } from "./audio";
+import { newThreadInitSelection, newThreadSelectionProblem, type NewThreadVoiceSelection } from "./new-thread";
 
 const PLUGIN_ID = "voice-mode";
 const BARGE_IN_QUIET_CHUNKS = 2;
@@ -17,16 +18,19 @@ export interface VoiceState {
   muted: boolean;
   caption: string;
   agentStatus: string | null;
+  /** The bound thread, including one created by a voice-first new-thread chat. */
+  threadId: string | null;
 }
 
-const OFF: VoiceState = { phase: "off", muted: false, caption: "", agentStatus: null };
+const OFF: VoiceState = { phase: "off", muted: false, caption: "", agentStatus: null, threadId: null };
 
 export const isLive = (phase: Phase) => phase === "connecting" || phase === "listening" || phase === "speaking";
 
-function sessionUrl(threadId: string): string {
+function sessionUrl(threadId: string, newThread: boolean): string {
   const url = new URL(`/api/v1/plugins/${PLUGIN_ID}/http/session`, window.location.href);
   url.protocol = url.protocol === "https:" ? "wss:" : "ws:";
-  url.searchParams.set("threadId", threadId);
+  if (newThread) url.searchParams.set("mode", "new");
+  else url.searchParams.set("threadId", threadId);
   return url.toString();
 }
 
@@ -51,7 +55,13 @@ export class VoiceSession {
   // this thread is mounted, or it shows stale on the next visit.
   private errorTimer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(readonly threadId: string) {}
+  threadId: string;
+  private newThread: boolean;
+
+  constructor(threadId: string, newThread = false) {
+    this.threadId = threadId;
+    this.newThread = newThread;
+  }
 
   subscribe = (listener: () => void) => {
     this.listeners.add(listener);
@@ -101,6 +111,11 @@ export class VoiceSession {
     if (this.state.phase === "error") this.set({ phase: "off", caption: "" });
   }
 
+  private armErrorTimer() {
+    if (this.errorTimer) clearTimeout(this.errorTimer);
+    this.errorTimer = setTimeout(() => this.dismissError(), ERROR_DISMISS_MS);
+  }
+
   async stop() {
     // Also abandons a start() that is still waiting for another session to end.
     this.owner = 0;
@@ -112,11 +127,21 @@ export class VoiceSession {
     else await this.stopping;
   }
 
-  async start() {
+  async start(options: { selection?: NewThreadVoiceSelection | null } = {}) {
     // Claim the session before the first await: a second start() (double
     // click, click plus shortcut) must not open a second socket, and a stop()
     // during the wait must cancel this one.
     if (this.owner) return;
+    let selection: NewThreadVoiceSelection | null = null;
+    if (this.newThread) {
+      const problem = newThreadSelectionProblem(options.selection);
+      if (problem) {
+        this.set({ phase: "error", caption: problem, agentStatus: null, muted: false, threadId: null });
+        this.armErrorTimer();
+        return;
+      }
+      selection = newThreadInitSelection(options.selection);
+    }
     const run = ++this.runs;
     this.owner = run;
     for (const other of sessions.values()) if (other !== this) await other.stop();
@@ -125,8 +150,14 @@ export class VoiceSession {
     if (this.owner !== run) return;
     if (this.errorTimer) clearTimeout(this.errorTimer);
     this.errorTimer = null;
-    this.set({ phase: "connecting", caption: "", agentStatus: null, muted: false });
-    const ws = new WebSocket(sessionUrl(this.threadId));
+    this.set({
+      phase: "connecting",
+      caption: "",
+      agentStatus: null,
+      muted: false,
+      threadId: this.newThread ? null : this.threadId || null,
+    });
+    const ws = new WebSocket(sessionUrl(this.threadId, this.newThread));
     let stopMic: (() => Promise<void>) | null = null;
     let player: Player | null = null;
     let ended = false;
@@ -135,6 +166,10 @@ export class VoiceSession {
     let quietChunks = 0;
     const send = (message: BrowserToServer) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
+    };
+    ws.onopen = () => {
+      if (ended || !this.newThread) return;
+      send({ type: "INIT", selection: selection ?? {} } as BrowserToServer);
     };
     let ending: Promise<void> | null = null;
     const cleanup = (next: Phase = "off"): Promise<void> => {
@@ -171,7 +206,12 @@ export class VoiceSession {
       // run still has to put the phase back, or the pill stays up with no session.
       if (this.owner) return;
       this.micLevel = 0;
-      this.set({ phase: next, muted: false, ...(next === "off" ? { caption: "" } : {}) });
+      this.set({
+        phase: next,
+        muted: false,
+        threadId: this.threadId || null,
+        ...(next === "off" ? { caption: "" } : {}),
+      });
       if (next === "error") this.errorTimer = setTimeout(() => this.dismissError(), ERROR_DISMISS_MS);
     };
     const teardown = () => cleanup("off");
@@ -254,10 +294,10 @@ export class VoiceSession {
           this.set({
             caption:
               message.name === "send_to_agent"
-                ? `Sent to agent: ${message.detail}`
+                ? `Doing: ${message.detail}`
                 : message.name === "stop_agent"
-                  ? "Stopped the agent"
-                  : `Agent: ${message.detail}`,
+                  ? "Stopped"
+                  : `Status: ${message.detail}`,
           });
           break;
         case "AGENT_STATUS":
@@ -267,6 +307,15 @@ export class VoiceSession {
           this.set({ caption: message.message });
           await cleanup("error");
           break;
+        case "THREAD": {
+          // The new-thread session has become a regular thread session: keep the
+          // live audio run, but free the compose-screen slot for the next chat.
+          this.newThread = false;
+          this.threadId = message.threadId;
+          bindSessionThread(this, message.threadId);
+          this.set({ threadId: message.threadId });
+          break;
+        }
         case "ENDED":
           await cleanup("off");
           break;
@@ -328,6 +377,28 @@ export function sessionFor(threadId: string): VoiceSession {
     sessions.set(threadId, session);
   }
   return session;
+}
+
+const NEW_THREAD_KEY = "__new-thread__";
+
+/**
+ * The single voice session started from the new-thread compose screen. Its
+ * thread is created on the first delegated task; until then it is not bound.
+ */
+export function newThreadSession(): VoiceSession {
+  let session = sessions.get(NEW_THREAD_KEY);
+  if (!session) {
+    session = new VoiceSession("", true);
+    sessions.set(NEW_THREAD_KEY, session);
+  }
+  return session;
+}
+
+/** Make a newly created thread composer find the same live voice session, and free the new-thread slot. */
+function bindSessionThread(session: VoiceSession, threadId: string) {
+  if (sessions.get(NEW_THREAD_KEY) === session) sessions.delete(NEW_THREAD_KEY);
+  const existing = sessions.get(threadId);
+  if (!existing || existing === session) sessions.set(threadId, session);
 }
 
 export async function stopAllSessions() {
