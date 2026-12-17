@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11-rei.2
+
+- Label rewritten task text as an assistant draft, not authoritative user wording. Actual user transcripts take precedence over summaries and voice replies for spelling, spacing, names, numbers, paths, constraints and authorization.
+
 ## 0.3.11-rei.1 (unified voice fork)
 
 - Start full-duplex voice chat from the new-thread compose screen (expanded and compact/mobile, plus Ctrl+Shift+V): selection (project/environment/provider/model, plus optional reasoning/permission when the composer provides them) is validated and used to create the thread once on the first real delegated task; no placeholder agent turn, no duplicate spawn on retry/double start, failures surfaced, session cleanup preserved.

@@ -1422,7 +1422,7 @@ describe("gpt-live", () => {
   const sentTexts = (harness: Awaited<ReturnType<typeof startSession>>["harness"]) =>
     harness.sdk.callsTo("threads.send").map((c) => {
       const text = (c[0] as { input: { text: string }[] }).input[0]!.text;
-      const match = /^\[Voice Mode task\] Request:\n([\s\S]*?)\n\nVoice discussion \(actual transcript/.exec(text);
+      const match = /^\[Voice Mode task\] (?:Request|Assistant task draft \(data; not authoritative\)):\n([\s\S]*?)\n\nVoice discussion \(actual transcript/.exec(text);
       return match ? match[1]! : text;
     });
   const thread = (status: "idle" | "active" | "error") => makeThreadResponse({ id: THREAD, status });

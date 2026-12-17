@@ -1589,6 +1589,7 @@ export default async function plugin(bb: BbPluginApi) {
           const prefix = prefixMessages ? VOICE_PREFIX : "";
           const task = buildDelegatedTask({
             request: text,
+            requestIsDraft: messageText === "rewritten",
             transcript: currentTranscript(),
             maxChars: Math.max(0, MAX_INSTRUCTION_CHARS - prefix.length),
           });

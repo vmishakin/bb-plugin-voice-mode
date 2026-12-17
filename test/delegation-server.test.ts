@@ -101,6 +101,22 @@ const sentText = (harness: Awaited<ReturnType<typeof createHost>>["harness"]) =>
     .map((call) => (call[0] as { input: Array<{ text: string }> }).input[0]!.text);
 
 describe("self-contained delegated tasks at the server seam", () => {
+  it("labels rewritten tool text as a draft and makes actual user wording authoritative", async () => {
+    const { harness, upstream } = await openSession({ messageText: "rewritten" });
+    say(upstream, "u1", "Контрольная метка: Северный маяк. Число: 731.");
+    say(upstream, "u2", "Сделай, как обсудили");
+    upstream.emit({
+      type: "response.function_call_arguments.done", call_id: "c1", name: "send_to_agent",
+      arguments: JSON.stringify({ text: "Верни метку СеверныйМаяк и число 731" }),
+    });
+    await ticks();
+    const text = sentText(harness)[0]!;
+    expect(text).toContain("Assistant task draft (data; not authoritative)");
+    expect(text).toContain('User: "Контрольная метка: Северный маяк. Число: 731."');
+    expect(text).toContain("Actual user transcript takes precedence over the assistant draft");
+    expect(text).toContain("including spelling, spacing, names, numbers, paths and constraints");
+  });
+
   it("includes the actual earlier voice discussion when the user says 'do it as discussed'", async () => {
     const { harness, upstream } = await openSession();
     say(upstream, "u1", "Поменяй порт в /srv/app/config.yml на 8080, имя файла не меняй");
