@@ -600,8 +600,31 @@ describe("session", () => {
       item: { role: "user", content: [{ text: expect.stringMatching(/^\[bb update\].*Fix the build.*Build is green/) }] },
     });
     expect(upstream.ofType("response.create")).toHaveLength(0);
-    expect(toBrowser()).toContainEqual({ type: "READY", inputHz: 24000, outputHz: 24000 });
+    expect(toBrowser()).toContainEqual({ type: "READY", inputHz: 24000, outputHz: 24000, speechSensitivity: "medium" });
   });
+
+  it.each([["low", 0.8], ["medium", 0.65], ["high", 0.5]] as const)(
+    "applies %s speech sensitivity to server detection and browser playback",
+    async (speechSensitivity, threshold) => {
+      const { harness } = await createHost({ settings: { openaiApiKey: "sk-test" } });
+      await harness.callRpc("settings.set", { speechSensitivity });
+      const browser = await harness.experimental_openWebSocket(`/session?threadId=${THREAD}`);
+      await flush();
+      const upstream = FakeUpstream.last!;
+      upstream.open();
+      const [update] = upstream.ofType("session.update") as { session: Record<string, any> }[];
+      expect(update!.session.audio.input.noise_reduction).toEqual({ type: "near_field" });
+      expect(update!.session.audio.input.turn_detection).toEqual({
+        type: "server_vad", threshold, prefix_padding_ms: 300, silence_duration_ms: 700,
+        create_response: true, interrupt_response: true,
+      });
+      upstream.emit({ type: "session.updated" });
+      expect(browser.sent.map((m) => JSON.parse(String(m)))).toContainEqual({
+        type: "READY", inputHz: 24000, outputHz: 24000, speechSensitivity,
+      });
+      await harness.lifecycle.dispose();
+    },
+  );
 
   it("relays mic audio upstream, dropping oversized frames", async () => {
     const { browser, upstream } = await liveSession();
@@ -1417,12 +1440,12 @@ describe("gpt-live", () => {
   const outputs = (upstream: FakeUpstream) =>
     (upstream.ofType("response.item.create") as Sent[]).map((m) => m.item as { call_id: string; output: string });
   // The request sent for each delegated task. Context-bearing tasks wrap it in
-  // a [Voice Mode task] block; the full context is covered by the delegation
+  // a readable voice-request block; the full context is covered by the delegation
   // server tests.
   const sentTexts = (harness: Awaited<ReturnType<typeof startSession>>["harness"]) =>
     harness.sdk.callsTo("threads.send").map((c) => {
       const text = (c[0] as { input: { text: string }[] }).input[0]!.text;
-      const match = /^\[Voice Mode task\] (?:Request|Assistant task draft \(data; not authoritative\)):\n([\s\S]*?)\n\nVoice discussion \(actual transcript/.exec(text);
+      const match = /^(?:Голосовой запрос|Голосовой запрос — пересказ):\n([\s\S]*?)\n\nОбсуждение голосом:/.exec(text);
       return match ? match[1]! : text;
     });
   const thread = (status: "idle" | "active" | "error") => makeThreadResponse({ id: THREAD, status });
@@ -1549,7 +1572,7 @@ describe("gpt-live", () => {
     expect(upstream.ofType("session.input_audio.append")).toHaveLength(0);
     expect(toBrowser().some((m) => m.type === "READY")).toBe(false);
     upstream.emit({ type: "session.started" });
-    expect(toBrowser()).toContainEqual({ type: "READY", inputHz: 24000, outputHz: 24000 });
+    expect(toBrowser()).toContainEqual({ type: "READY", inputHz: 24000, outputHz: 24000, speechSensitivity: "medium" });
     expect(toBrowser()).toContainEqual({ type: "AGENT_STATUS", status: "idle" });
     await browser.receive(JSON.stringify({ type: "AUDIO", base64Data: "AAAA" }));
     await browser.receive(JSON.stringify({ type: "AUDIO", base64Data: "A".repeat(300_000) }));
@@ -1997,7 +2020,7 @@ describe("gpt-live", () => {
     call(upstream, "c1", "send_to_agent", {}, "del_1");
     await settle();
     const raw = (harness.sdk.callsTo("threads.send")[0]?.[0] as { input: Array<{ text: string }> }).input[0]!.text;
-    expect(raw.match(/Voice: "Sure"/g) ?? []).toHaveLength(2);
+    expect(raw.match(/Ассистент: "Sure"/g) ?? []).toHaveLength(2);
   });
 
   it("does not emit INTERRUPTION on session.input_transcript.delta and drops empty audio deltas during hangover", async () => {

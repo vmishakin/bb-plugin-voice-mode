@@ -24,6 +24,8 @@ export const VOICES = ["marin", "cedar", "alloy", "ash", "ballad", "coral", "ech
 export const CONNECTIONS = ["auto", "plugin", "openai-api-key"] as const;
 export const WIDGET_STYLES = ["detailed", "compact"] as const;
 export const MESSAGE_TEXTS = ["verbatim", "rewritten"] as const;
+export const SPEECH_SENSITIVITIES = ["low", "medium", "high"] as const;
+export type SpeechSensitivity = (typeof SPEECH_SENSITIVITIES)[number];
 /** Where the OpenAI API key lives: a 0600 file of the plugin's own, or bb's secret setting on hosts without one. */
 export const SECRET_STORAGE_MODES = ["file", "legacy-settings"] as const;
 
@@ -34,6 +36,7 @@ export const VoiceSettingsSchema = z.object({
   widgetStyle: z.enum(WIDGET_STYLES),
   messageText: z.enum(MESSAGE_TEXTS),
   prefixMessages: z.boolean(),
+  speechSensitivity: z.enum(SPEECH_SENSITIVITIES),
   additionalInstructions: z.string(),
   userContext: z.string(),
 });
@@ -45,6 +48,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  speechSensitivity: "medium",
   additionalInstructions: "",
   userContext: "",
 };

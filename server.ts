@@ -39,6 +39,7 @@ import {
   type PluginSettingDescriptor,
 } from "@get-bb/plugin-sdk";
 import { z } from "zod";
+import { SPEECH_DETECTION } from "./speech-detection";
 import {
   CONNECTIONS,
   CONNECTION_SETTINGS_CHANNEL,
@@ -48,6 +49,7 @@ import {
   MESSAGE_TEXTS,
   MODEL_SETTINGS_CHANNEL,
   SETTINGS_CHANNEL,
+  SPEECH_SENSITIVITIES,
   VOICES,
   VoiceModelOptionSchema,
   VoiceModelSelectionSchema,
@@ -58,6 +60,7 @@ import {
   type VoiceModelSelection,
   type VoiceSettings,
   type VoiceSettingsSnapshot,
+  type SpeechSensitivity,
 } from "./contract";
 import {
   MAX_ADDITIONAL_INSTRUCTIONS_CHARS,
@@ -70,6 +73,7 @@ import {
   type NewThreadSelection,
   type TranscriptEntry,
 } from "./context";
+import { VOICE_AGENT_INSTRUCTIONS } from "./instructions";
 import {
   LIVE_COMMENTARY_DEFER_MS,
   LIVE_SEGMENT_GAP_MS,
@@ -114,7 +118,7 @@ const SETTINGS_MIGRATED_KEY = `${SETTINGS_KV_KEY}:legacy-settings-migrated`;
 const SECRET_MIGRATED_KEY = `${SETTINGS_KV_KEY}:secret-in-file`;
 const API_KEY_FILE = "openai-api-key";
 const LEGACY_SETTING_KEYS = ["connection", "voice", "widgetStyle", "messageText", "prefixMessages"] as const;
-const SETTING_KEYS = [...LEGACY_SETTING_KEYS, "additionalInstructions", "userContext"] as const;
+const SETTING_KEYS = [...LEGACY_SETTING_KEYS, "speechSensitivity", "additionalInstructions", "userContext"] as const;
 const MODEL_KEYS = ["realtimeModel", "transcribeModel", "delegationModel"] as const;
 const CONFIG_KEYS = [...SETTING_KEYS, ...MODEL_KEYS, "openaiApiKey"] as const;
 type ConfigKey = (typeof CONFIG_KEYS)[number];
@@ -196,11 +200,13 @@ function parseVoiceSettings(raw: unknown): VoiceSettings {
   const voice = VoiceSettingsSchema.shape.voice.safeParse(source.voice);
   const widgetStyle = VoiceSettingsSchema.shape.widgetStyle.safeParse(source.widgetStyle);
   const messageText = VoiceSettingsSchema.shape.messageText.safeParse(source.messageText);
+  const speechSensitivity = VoiceSettingsSchema.shape.speechSensitivity.safeParse(source.speechSensitivity);
   return {
     connection: connection.success ? connection.data : DEFAULT_VOICE_SETTINGS.connection,
     voice: voice.success ? voice.data : DEFAULT_VOICE_SETTINGS.voice,
     widgetStyle: widgetStyle.success ? widgetStyle.data : DEFAULT_VOICE_SETTINGS.widgetStyle,
     messageText: messageText.success ? messageText.data : DEFAULT_VOICE_SETTINGS.messageText,
+    speechSensitivity: speechSensitivity.success ? speechSensitivity.data : DEFAULT_VOICE_SETTINGS.speechSensitivity,
     prefixMessages:
       typeof source.prefixMessages === "boolean" ? source.prefixMessages : DEFAULT_VOICE_SETTINGS.prefixMessages,
     additionalInstructions:
@@ -231,7 +237,7 @@ const ProviderModelsOutput = z.object({
 
 /** Messages the backend sends to the browser. */
 export type ServerToBrowser =
-  | { type: "READY"; inputHz: number; outputHz: number }
+  | { type: "READY"; inputHz: number; outputHz: number; speechSensitivity?: SpeechSensitivity }
   | { type: "AUDIO"; base64Data: string; pts?: number }
   | { type: "INTERRUPTION" }
   | { type: "TRANSCRIPT"; role: "user" | "assistant"; text: string }
@@ -445,6 +451,10 @@ function needsConfiguration(message: string): Error {
 }
 
 export default async function plugin(bb: BbPluginApi) {
+  // Standing Voice Mode rules are contributed out-of-band to the thread's
+  // agent instructions (not the visible task message); effective on the next
+  // constructed provider session.
+  bb.agents.contributeInstructions(() => VOICE_AGENT_INSTRUCTIONS);
   const kv = bb.storage.kv;
   const modelMigrationKey = `${MODEL_KV_KEY}:legacy-settings-migrated`;
   const modelMigrationPending = (await kv.get<boolean>(modelMigrationKey)) !== true;
@@ -933,6 +943,9 @@ export default async function plugin(bb: BbPluginApi) {
       case "messageText":
         await saveSettings({ messageText: value === null ? DEFAULT_VOICE_SETTINGS.messageText : oneOf(key, value, MESSAGE_TEXTS) });
         return;
+      case "speechSensitivity":
+        await saveSettings({ speechSensitivity: value === null ? DEFAULT_VOICE_SETTINGS.speechSensitivity : oneOf(key, value, SPEECH_SENSITIVITIES) });
+        return;
       case "prefixMessages":
         await saveSettings({ prefixMessages: value === null ? DEFAULT_VOICE_SETTINGS.prefixMessages : booleanValue(key, value) });
         return;
@@ -1166,6 +1179,7 @@ export default async function plugin(bb: BbPluginApi) {
     const eventId = () => `event_${++eventSeq}`;
     // Fixed at session start: the tool schema and instructions depend on it.
     let messageText: MessageText = "verbatim";
+    let speechSensitivity: SpeechSensitivity = DEFAULT_VOICE_SETTINGS.speechSensitivity;
     let additionalInstructions = "";
     let userContext = "";
     // Order transcript slots by commitment/start identity, not event arrival:
@@ -1869,7 +1883,7 @@ export default async function plugin(bb: BbPluginApi) {
         case "session.started":
           if (!ready) {
             ready = true;
-            toBrowser({ type: "READY", inputHz: SAMPLE_RATE, outputHz: SAMPLE_RATE });
+            toBrowser({ type: "READY", inputHz: SAMPLE_RATE, outputHz: SAMPLE_RATE, speechSensitivity });
             toBrowser({ type: "AGENT_STATUS", status: blocked ? "waiting for you" : startStatus });
             respondIfIdle();
           }
@@ -1965,7 +1979,7 @@ export default async function plugin(bb: BbPluginApi) {
               type: "conversation.item.create",
               item: { type: "message", role: "user", content: [{ type: "input_text", text: startContext }] },
             });
-            toBrowser({ type: "READY", inputHz: SAMPLE_RATE, outputHz: SAMPLE_RATE });
+            toBrowser({ type: "READY", inputHz: SAMPLE_RATE, outputHz: SAMPLE_RATE, speechSensitivity });
             toBrowser({ type: "AGENT_STATUS", status: blocked ? "waiting for you" : startStatus });
             respondIfIdle();
           }
@@ -2129,7 +2143,15 @@ export default async function plugin(bb: BbPluginApi) {
               input: {
                 format: { type: "audio/pcm", rate: SAMPLE_RATE },
                       ...(transcribeModel ? { transcription: { model: transcribeModel } } : {}),
-                turn_detection: { type: "semantic_vad", create_response: true, interrupt_response: true },
+                noise_reduction: { type: "near_field" },
+                turn_detection: {
+                  type: "server_vad",
+                  threshold: SPEECH_DETECTION[speechSensitivity].threshold,
+                  prefix_padding_ms: 300,
+                  silence_duration_ms: 700,
+                  create_response: true,
+                  interrupt_response: true,
+                },
               },
               output: { format: { type: "audio/pcm", rate: SAMPLE_RATE }, voice },
             },
@@ -2234,6 +2256,7 @@ export default async function plugin(bb: BbPluginApi) {
       const delegation = await resolveDelegation(connection, pickedDelegationModel);
       if (closed) return;
       messageText = current.messageText === "rewritten" ? "rewritten" : "verbatim";
+      speechSensitivity = current.speechSensitivity;
       additionalInstructions = current.additionalInstructions;
       userContext = current.userContext;
       startContext = sessionContextUpdate({
@@ -2270,6 +2293,7 @@ export default async function plugin(bb: BbPluginApi) {
       const delegation = await resolveDelegation(connection, pickedDelegationModel);
       if (closed) return;
       messageText = current.messageText === "rewritten" ? "rewritten" : "verbatim";
+      speechSensitivity = current.speechSensitivity;
       additionalInstructions = current.additionalInstructions;
       userContext = current.userContext;
       startStatus = "idle";

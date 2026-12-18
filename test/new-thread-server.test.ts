@@ -256,7 +256,8 @@ describe("voice chat from the new-thread compose screen", () => {
     expect(prompt).toContain("Сделай, как обсудили");
     expect(prompt).toContain("/srv/app/config.yml");
     expect(prompt).toContain("8080");
-    expect(prompt).toMatch(/voice discussion/i);
+    expect(prompt).toContain("Обсуждение голосом:");
+    expect(prompt).not.toMatch(/\[Voice Mode task\]|Voice discussion/);
     expect(harness.inspection.sdk.callsTo("threads.send")).toHaveLength(0);
     expect(browserMessages(browser)).toContainEqual({ type: "THREAD", threadId: NEW_THREAD });
   });
@@ -308,7 +309,7 @@ describe("voice chat from the new-thread compose screen", () => {
     expect(harness.inspection.sdk.callsTo("threads.spawn")).toHaveLength(2);
   });
 
-  it("caps the spawned task to 8000 chars and keeps the newest identifier and footer", async () => {
+  it("caps the spawned task to 8000 chars and keeps the newest identifier and truncation notice", async () => {
     const { spawnCalls, upstream } = await liveNewSession();
     const request = `HEAD-REQ-111 ${"r".repeat(9000)} KEEP-987654321 TAIL-REQ-222`;
     say(upstream, "u1", request);
@@ -320,8 +321,9 @@ describe("voice chat from the new-thread compose screen", () => {
     expect(prompt).toContain("HEAD-REQ-111");
     expect(prompt).toContain("TAIL-REQ-222");
     expect(prompt).toContain("KEEP-987654321");
-    expect(prompt).toContain("Use the discussed details");
-    expect(prompt).toContain("truncated");
+    expect(prompt).not.toMatch(/\[Voice Mode task\]|Use the discussed details/);
+    expect(prompt).toMatch(/\[Voice Mode: контекст сокращён/);
+    expect(prompt).not.toMatch(/\[Voice Mode note:/);
   });
 
   it("reports completion from the newly created thread to the voice model", async () => {

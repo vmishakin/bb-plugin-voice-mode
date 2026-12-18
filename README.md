@@ -102,6 +102,7 @@ bb voice-mode config unset openaiApiKey     # remove the key
 | `widgetStyle` | `detailed`, `compact` | `detailed` |
 | `messageText` | `verbatim`, `rewritten` | `verbatim` |
 | `prefixMessages` | `true`, `false` | `false` |
+| `speechSensitivity` | `low`, `medium`, `high` | `medium` |
 | `additionalInstructions` | text appended to the voice base rules | empty |
 | `userContext` | personal context quoted as data at session start | empty |
 | `realtimeModel` | a model id, or empty for the connection's default | empty |
@@ -119,6 +120,22 @@ sections.
 
 Settings saved by an earlier version (with `bb plugin config voice-mode`) move
 over by themselves the first time this version loads.
+
+### Microphone sensitivity
+
+If rustling or small background sounds interrupt the voice, choose **Low** in
+**Voice & behavior → Microphone sensitivity**, or run
+`bb voice-mode config set speechSensitivity low`, then restart voice chat.
+Low requires louder, sustained sound to cut locally buffered playback. Realtime
+sessions also use a higher `server_vad` threshold (0.8 / 0.65 / 0.5 for
+Low / Medium / High) and near-field input noise reduction. A 700 ms silence
+window ends a turn; this replaces semantic end-of-turn detection so the
+activation threshold can be controlled. It can change the pace of replies.
+GPT-Live has no equivalent server configuration in this plugin, so there the
+setting changes local playback interruption only. This is a noise-tolerance
+preset, not a guarantee of speech recognition or parity with the ChatGPT app;
+try Medium if Low misses quiet speech. The optional `[Voice Mode]` tag is
+independent and is kept as configured.
 
 ### Connection plugins
 
@@ -250,8 +267,16 @@ Rewritten, the voice model's rewritten instruction), so "сделай, как
 обсудили" carries the earlier names, numbers, paths and constraints exactly as
 spoken instead of trusting the rewrite alone. Delegated messages are bounded
 to 8,000 characters on the wire (including any `[Voice Mode]` tag), keeping
-the request start and end, the newest transcript lines, and the footer, with
-an explicit truncation note when anything is cut. Turn on
+the request start and end and the newest transcript lines, with
+an explicit truncation note when anything is cut. Fixed handling rules are contributed
+through BB agent instructions, not appended to visible messages. Task labels and
+transcript roles are readable Russian; the optional `[Voice Mode]` tag remains
+unchanged. BB applies contributed instructions when it constructs the next agent
+session, not by hot-mutating one already running. After upgrading, use a new
+thread, or stop/release the idle agent runtime before its next turn so BB can
+rebuild its configuration; restarting only voice audio does not refresh an
+already-running agent session. Existing historical messages are not rewritten.
+Turn on
 **Tag spoken messages** to start spoken messages with `[Voice Mode]` so the agent can
 tell them from typed ones; it's off by default. Additional system instructions
 cannot override the built-in safety, confirmation, permission or data-boundary

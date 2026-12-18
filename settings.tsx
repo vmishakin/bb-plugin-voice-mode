@@ -53,6 +53,12 @@ export const MESSAGE_TEXT_OPTIONS: ReadonlyArray<Option<VoiceSettings["messageTe
   { value: "rewritten", label: "Rewritten" },
 ];
 
+export const SPEECH_SENSITIVITY_OPTIONS: ReadonlyArray<Option<VoiceSettings["speechSensitivity"]>> = [
+  { value: "low", label: "Low — noisy room" },
+  { value: "medium", label: "Medium" },
+  { value: "high", label: "High — quiet speech" },
+];
+
 export const CONNECTION_OPTIONS: ReadonlyArray<Option<VoiceSettings["connection"]>> = [
   { value: "auto", label: "Automatic" },
   { value: "plugin", label: "Connection plugin only" },
@@ -71,6 +77,7 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  speechSensitivity: "medium",
   additionalInstructions: "",
   userContext: "",
 };
@@ -509,6 +516,19 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
           options={VOICE_OPTIONS}
           disabled={locked}
           onChange={(voice) => void state.save({ voice })}
+        />
+      </Row>
+      <Row
+        label="Microphone sensitivity"
+        labelFor="vm-speech-sensitivity"
+        description="Low ignores quieter sounds and requires longer speech to interrupt. Restart voice chat after changing. Realtime also tunes server speech detection; GPT-Live only tunes local playback interruption."
+      >
+        <Select
+          id="vm-speech-sensitivity"
+          value={values.speechSensitivity}
+          options={SPEECH_SENSITIVITY_OPTIONS}
+          disabled={locked}
+          onChange={(speechSensitivity) => void state.save({ speechSensitivity })}
         />
       </Row>
       <Row

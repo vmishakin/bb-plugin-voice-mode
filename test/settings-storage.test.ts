@@ -18,6 +18,7 @@ const DEFAULTS = {
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  speechSensitivity: "medium",
   additionalInstructions: "",
   userContext: "",
 };
@@ -28,6 +29,7 @@ const LEGACY = {
   widgetStyle: "compact",
   messageText: "rewritten",
   prefixMessages: true,
+  speechSensitivity: "medium",
   additionalInstructions: "",
   userContext: "",
 };
@@ -375,6 +377,7 @@ describe("bb voice-mode config", () => {
       widgetStyle: "compact",
       messageText: "rewritten",
       prefixMessages: true,
+      speechSensitivity: "medium",
       additionalInstructions: "",
       userContext: "",
       realtimeModel: "",
@@ -390,6 +393,17 @@ describe("bb voice-mode config", () => {
     expect(text.stdout).toMatch(/^realtimeModel\s+\(connection default\)$/m);
     expect(text.stdout).toMatch(/^connectionPlugins\s+proxy-ai$/m);
     expect(text.stdout + text.stderr).not.toContain("sk-");
+  });
+
+  it("persists sensitivity across reload and resets it without changing the prefix", async () => {
+    const { harness } = await modernHost();
+    await harness.callRpc("settings.set", { prefixMessages: true });
+    expect(await run(harness, "config", "set", "speechSensitivity", "low")).toMatchObject({ exitCode: 0 });
+    const reloaded = await harness.lifecycle.reload(modernPlugin);
+    expect(await reloaded.harness.callRpc("settings.get", null)).toMatchObject({ speechSensitivity: "low", prefixMessages: true });
+    expect(await run(reloaded.harness, "config", "unset", "speechSensitivity")).toMatchObject({ exitCode: 0 });
+    expect(await reloaded.harness.callRpc("settings.get", null)).toMatchObject({ speechSensitivity: "medium", prefixMessages: true });
+    await reloaded.harness.lifecycle.dispose();
   });
 
   it("sets each plain setting and model", async () => {
@@ -462,6 +476,7 @@ describe("bb voice-mode config", () => {
 
   it.each([
     [["config", "set", "voice", "nobody"], /voice must be one of: marin, cedar/],
+    [["config", "set", "speechSensitivity", "ultra"], /speechSensitivity must be one of: low, medium, high/],
     [["config", "set", "prefixMessages", "maybe"], /prefixMessages must be true or false/],
     [["config", "set", "volume", "11"], /unknown setting "volume"/],
     [["config", "unset", "volume"], /unknown setting "volume"/],

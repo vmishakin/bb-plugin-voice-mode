@@ -3,7 +3,8 @@
 // overlay shows a floating pill until you're back. Only one session runs at a
 // time: starting a second ends the first.
 import type { BrowserToServer, ServerToBrowser } from "./server";
-import { BARGE_IN_CHUNKS, BARGE_IN_RMS, Player, startMic } from "./audio";
+import { Player, startMic } from "./audio";
+import { SPEECH_DETECTION } from "./speech-detection";
 import { newThreadInitSelection, newThreadSelectionProblem, type NewThreadVoiceSelection } from "./new-thread";
 
 const PLUGIN_ID = "voice-mode";
@@ -223,6 +224,8 @@ export class VoiceSession {
       switch (message.type) {
         case "READY": {
           readyReceived = true;
+          // Older backends omit the setting: retain their original local behavior.
+          const detection = SPEECH_DETECTION[message.speechSensitivity ?? "high"] ?? SPEECH_DETECTION.high;
           let unavailable = "Audio playback unavailable";
           try {
             const output = new Player(message.outputHz);
@@ -237,7 +240,7 @@ export class VoiceSession {
             output.onActive = () => {
               if (ended) return;
               // Speech may have started while output was still buffering.
-              if (bargeInActive || loudChunks >= BARGE_IN_CHUNKS) bargeIn();
+              if (bargeInActive || loudChunks >= detection.chunks) bargeIn();
               else if (this.state.phase === "listening") this.set({ phase: "speaking" });
             };
             output.onIdle = () => {
@@ -251,10 +254,10 @@ export class VoiceSession {
               if (ended) return;
               send({ type: "AUDIO", base64Data });
               this.micLevel = rms;
-              if (rms > BARGE_IN_RMS) {
+              if (rms > detection.rms) {
                 loudChunks += 1;
                 quietChunks = 0;
-                if (loudChunks >= BARGE_IN_CHUNKS && (output.playing || output.hasQueuedSpeech)) bargeIn();
+                if (loudChunks >= detection.chunks && (output.playing || output.hasQueuedSpeech)) bargeIn();
               } else {
                 loudChunks = 0;
                 if (bargeInActive && ++quietChunks >= BARGE_IN_QUIET_CHUNKS) {

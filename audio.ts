@@ -336,11 +336,9 @@ export class Player {
   }
 }
 
-// Local barge-in: the proxy can only interrupt audio it is still generating,
-// and it sends audio faster than real time. If the user talks over audio we
-// already buffered, cut playback here. 5 chunks (~213 ms at 24 kHz) above this
-// RMS count as speech;
-// echo cancellation keeps the model's own voice well below it.
+// Legacy high-sensitivity values, retained for consumers of this module.
+// VoiceSession now uses the selected preset from speech-detection.ts for local
+// barge-in: the proxy cannot cut speech it has already generated and buffered.
 export const BARGE_IN_RMS = 0.04;
 export const BARGE_IN_CHUNKS = 5;
 

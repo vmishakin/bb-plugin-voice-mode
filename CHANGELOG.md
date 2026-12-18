@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.3
+
+- Keep the optional `[Voice Mode]` tag, replace the English task wrapper with readable conversation data, and contribute standing handoff/authority rules through BB agent instructions instead of repeating them in visible requests.
+- Add `speechSensitivity` (Low / Medium / High) to settings and CLI. One preset tunes local buffered-playback barge-in and Realtime server VAD; enable near-field Realtime noise reduction. Restart voice chat to apply; GPT-Live only supports the local part.
+
 ## 0.3.11-rei.2
 
 - Label rewritten task text as an assistant draft, not authoritative user wording. Actual user transcripts take precedence over summaries and voice replies for spelling, spacing, names, numbers, paths, constraints and authorization.

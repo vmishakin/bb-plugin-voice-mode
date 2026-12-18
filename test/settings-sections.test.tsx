@@ -32,6 +32,7 @@ const snapshot = (overrides: Partial<VoiceSettingsSnapshot> = {}): VoiceSettings
   widgetStyle: "detailed",
   messageText: "verbatim",
   prefixMessages: false,
+  speechSensitivity: "medium",
   additionalInstructions: "",
   userContext: "",
   hasOpenaiApiKey: false,
@@ -100,10 +101,11 @@ describe("Voice & behavior", () => {
   };
   const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')!;
 
-  it("shows the saved values in six plainly labelled rows", async () => {
+  it("shows the saved values in seven plainly labelled rows", async () => {
     await mount(snapshot({ voice: "cedar", widgetStyle: "compact", messageText: "rewritten", prefixMessages: true }));
     expect(labels()).toEqual([
       "Voice",
+      "Microphone sensitivity",
       "Sidebar widget",
       "Messages to agent",
       "Tag spoken messages",
@@ -132,6 +134,16 @@ describe("Voice & behavior", () => {
     expect(text()).toContain("Add [Voice Mode] to the start of each spoken message.");
     // No rule in brackets on any label or option.
     expect(text()).not.toMatch(/\((default|empty)/i);
+  });
+
+  it("saves microphone sensitivity independently of the message prefix", async () => {
+    await mount(snapshot({ prefixMessages: true }));
+    expect(select("vm-speech-sensitivity")).not.toBeNull();
+    await choose("vm-speech-sensitivity", "low");
+    expect(callsTo("settings.set").map((call) => call.input)).toEqual([{ speechSensitivity: "low" }]);
+    expect(toggle().getAttribute("aria-checked")).toBe("true");
+    await answer("settings.set", 0, snapshot({ speechSensitivity: "low", prefixMessages: true }));
+    expect(select("vm-speech-sensitivity").value).toBe("low");
   });
 
   it("locks the controls until the saved values arrive", async () => {

@@ -54,7 +54,7 @@ describe("the other sections before their settings load", () => {
     expect(html).toContain('<option value="detailed" selected="">Detailed</option>');
     expect(html).toContain('<option value="verbatim" selected="">Verbatim</option>');
     expect(html).toMatch(/role="switch"[^>]*aria-checked="false"[^>]*disabled=""/);
-    expect(html.match(/<select[^>]*disabled=""/g)).toHaveLength(3);
+    expect(html.match(/<select[^>]*disabled=""/g)).toHaveLength(4);
   });
 
   it("draws no connection state it does not know yet", () => {

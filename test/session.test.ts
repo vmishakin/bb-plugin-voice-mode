@@ -79,9 +79,9 @@ async function connect() {
   return { session, browser, receive, close, say };
 }
 
-async function start() {
+async function start(speechSensitivity?: "low" | "medium" | "high") {
   const { session, receive, close, say } = await connect();
-  await receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
+  await receive({ type: "READY", inputHz: 24000, outputHz: 24000, ...(speechSensitivity ? { speechSensitivity } : {}) });
   const playback = audio.player!;
   const activate = () => {
     playback.playing = true;
@@ -90,6 +90,45 @@ async function start() {
   const receiveAudio = (frame: string, pts?: number) => receive({ type: "AUDIO", base64Data: frame, pts });
   return { session, receive, receiveAudio, playback, activate, say, close };
 }
+
+it("ignores quiet rustling and brief clicks at low sensitivity but still allows sustained speech to interrupt", async () => {
+  const { session, receiveAudio, activate, say } = await start("low");
+  await receiveAudio("reply");
+  activate();
+  for (let i = 0; i < 20; i++) say(0.05);
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  for (let i = 0; i < 3; i++) say(0.2);
+  say(0);
+  expect(audio.interrupt).not.toHaveBeenCalled();
+  for (let i = 0; i < 8; i++) say(0.12);
+  expect(audio.interrupt).toHaveBeenCalledTimes(1);
+  await session.stop();
+});
+
+it("uses legacy sensitivity if a newer backend sends an unknown preset", async () => {
+  const { session, receiveAudio, activate, say } = await start("future" as "high");
+  await receiveAudio("reply");
+  activate();
+  for (let i = 0; i < BARGE_IN_CHUNKS; i++) say(0.1);
+  expect(audio.interrupt).toHaveBeenCalledTimes(1);
+  await session.stop();
+});
+
+it.each([["medium", 0.06, 6], ["high", 0.04, 5]] as const)(
+  "uses the %s local threshold and duration",
+  async (sensitivity, rms, chunks) => {
+    const { session, receiveAudio, activate, say } = await start(sensitivity);
+    await receiveAudio("reply");
+    activate();
+    for (let i = 0; i < 20; i++) say(rms - 0.001);
+    expect(audio.interrupt).not.toHaveBeenCalled();
+    for (let i = 0; i < chunks - 1; i++) say(rms + 0.001);
+    expect(audio.interrupt).not.toHaveBeenCalled();
+    say(rms + 0.001);
+    expect(audio.interrupt).toHaveBeenCalledTimes(1);
+    await session.stop();
+  },
+);
 
 it("waits for audible output and resumes after two quiet mic chunks following barge-in", async () => {
   const { session, receiveAudio, activate, say } = await start();

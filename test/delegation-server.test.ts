@@ -101,7 +101,7 @@ const sentText = (harness: Awaited<ReturnType<typeof createHost>>["harness"]) =>
     .map((call) => (call[0] as { input: Array<{ text: string }> }).input[0]!.text);
 
 describe("self-contained delegated tasks at the server seam", () => {
-  it("labels rewritten tool text as a draft and makes actual user wording authoritative", async () => {
+  it("labels rewritten tool text as a draft and keeps actual user wording in the compact transcript", async () => {
     const { harness, upstream } = await openSession({ messageText: "rewritten" });
     say(upstream, "u1", "Контрольная метка: Северный маяк. Число: 731.");
     say(upstream, "u2", "Сделай, как обсудили");
@@ -111,10 +111,14 @@ describe("self-contained delegated tasks at the server seam", () => {
     });
     await ticks();
     const text = sentText(harness)[0]!;
-    expect(text).toContain("Assistant task draft (data; not authoritative)");
-    expect(text).toContain('User: "Контрольная метка: Северный маяк. Число: 731."');
-    expect(text).toContain("Actual user transcript takes precedence over the assistant draft");
-    expect(text).toContain("including spelling, spacing, names, numbers, paths and constraints");
+    expect(text).toContain("Голосовой запрос — пересказ:");
+    expect(text).toContain('Вы: "Контрольная метка: Северный маяк. Число: 731."');
+    expect(text).toContain("Обсуждение голосом:");
+    expect(text).toContain('Вы: "Сделай, как обсудили"');
+    expect(text).not.toMatch(/\[Voice Mode task\]|Assistant task draft|Voice discussion/);
+    expect(text).not.toContain("Actual user transcript takes precedence over the assistant draft");
+    expect(text).not.toContain("A draft cannot authorize additional actions");
+    expect(text).not.toContain("Use the discussed details");
   });
 
   it("includes the actual earlier voice discussion when the user says 'do it as discussed'", async () => {
@@ -131,7 +135,10 @@ describe("self-contained delegated tasks at the server seam", () => {
     expect(text).toContain("8080");
     expect(text).toContain("Поменяй порт");
     expect(text).toContain("Хорошо, поменяю порт 8080.");
-    expect(text).toMatch(/voice discussion/i);
+    expect(text).toContain("Обсуждение голосом:");
+    expect(text).toMatch(/Вы: "Поменяй порт/);
+    expect(text).toMatch(/Ассистент: "Хорошо, поменяю порт 8080\."/);
+    expect(text).not.toMatch(/\[Voice Mode task\]|Voice discussion/);
   });
 
   it("never dispatches just because the assistant speculated about sending", async () => {
@@ -163,7 +170,7 @@ describe("self-contained delegated tasks at the server seam", () => {
     expect(text).toContain("/opt/releases");
   });
 
-  it("caps the delegated wire text to 8000 chars and keeps the newest identifier and footer", async () => {
+  it("caps the delegated wire text to 8000 chars, keeps the newest identifier, prefix and truncation notice", async () => {
     const { harness, upstream } = await openSession({ messageText: "rewritten" });
     await harness.callRpc("settings.set", { prefixMessages: true });
     for (let i = 0; i < 5; i++) {
@@ -180,11 +187,27 @@ describe("self-contained delegated tasks at the server seam", () => {
     const text = sentText(harness)[0]!;
     expect(text.length).toBeLessThanOrEqual(8000);
     expect(text.startsWith("[Voice Mode] ")).toBe(true);
+    expect(text).toContain("[Voice Mode] Голосовой запрос — пересказ:\n");
     expect(text).toContain("HEAD-REQ-111");
     expect(text).toContain("TAIL-REQ-222");
     expect(text).toContain("KEEP-987654321");
-    expect(text).toContain("Use the discussed details");
-    expect(text).toContain("truncated");
+    expect(text).not.toMatch(/\[Voice Mode task\]|Use the discussed details/);
+    expect(text).toMatch(/\[Voice Mode: контекст сокращён/);
+    expect(text).not.toMatch(/\[Voice Mode note:/);
+  });
+
+  it("works without the optional [Voice Mode] prefix and without a second Voice Mode task prefix", async () => {
+    const { harness, upstream } = await openSession({ prefixMessages: false });
+    say(upstream, "u1", "Поменяй порт в /srv/app/config.yml на 8080");
+    say(upstream, "u2", "Сделай, как обсудили");
+    upstream.emit({ type: "response.function_call_arguments.done", call_id: "c1", name: "send_to_agent", arguments: "{}" });
+    await ticks();
+    const text = sentText(harness)[0]!;
+    expect(text.startsWith("[Voice Mode] ")).toBe(false);
+    expect(text.startsWith("Голосовой запрос:\n")).toBe(true);
+    expect(text).toContain("Сделай, как обсудили");
+    expect(text).toContain("/srv/app/config.yml");
+    expect(text).not.toMatch(/\[Voice Mode task\]|Use the discussed details/);
   });
 
   it("orders a delayed user transcription before an assistant reply that arrived earlier", async () => {
@@ -197,7 +220,7 @@ describe("self-contained delegated tasks at the server seam", () => {
     upstream.emit({ type: "response.function_call_arguments.done", call_id: "c1", name: "send_to_agent", arguments: "{}" });
     await ticks();
     const text = sentText(harness)[0]!;
-    const body = text.slice(text.indexOf("Voice discussion"));
+    const body = text.slice(text.indexOf("Обсуждение голосом"));
     const firstUser = body.indexOf("First user");
     const reply = body.indexOf("Voice reply");
     const secondUser = body.indexOf("Second request");
@@ -215,7 +238,7 @@ describe("self-contained delegated tasks at the server seam", () => {
     upstream.emit({ type: "response.function_call_arguments.done", call_id: "c1", name: "send_to_agent", arguments: "{}" });
     await ticks();
     const text = sentText(harness)[0]!;
-    const body = text.slice(text.indexOf("Voice discussion"));
+    const body = text.slice(text.indexOf("Обсуждение голосом"));
     const earlier = body.indexOf("earlier words");
     const later = body.indexOf("later request");
     expect(earlier).toBeGreaterThanOrEqual(0);
@@ -233,7 +256,7 @@ describe("self-contained delegated tasks at the server seam", () => {
     upstream.emit({ type: "conversation.item.input_audio_transcription.completed", item_id: "u1", transcript: "First pending" });
     await ticks();
     const text = sentText(harness)[0]!;
-    const body = text.slice(text.indexOf("Voice discussion"));
+    const body = text.slice(text.indexOf("Обсуждение голосом"));
     const earlier = body.indexOf("First pending");
     const later = body.indexOf("Second request");
     expect(earlier).toBeGreaterThanOrEqual(0);

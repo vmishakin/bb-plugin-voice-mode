@@ -203,7 +203,8 @@ describe("transcript and delegated task assembly", () => {
     expect(task).toContain("/srv/app/config.yml");
     expect(task).toContain("8080");
     expect(task).toContain("Поменяй порт");
-    expect(task).toMatch(/voice discussion/i);
+    expect(task).toContain("Обсуждение голосом:");
+    expect(task).toMatch(/Вы: "Поменяй порт/);
   });
 
   it("adds the actual transcript even when the voice model rewrote the request", () => {
@@ -234,22 +235,54 @@ describe("transcript and delegated task assembly", () => {
     expect(task).toContain("сделай как обсудили");
   });
 
-  it("fits a long rewritten request, the newest transcript line and the footer inside the wire budget", () => {
+  it("keeps the visible task compact, in Russian, without technical English wrapper text", () => {
+    const transcript = [
+      { role: "user" as const, text: "возьми файл release-2.4.1.tar.gz и положи в /opt/releases" },
+      { role: "assistant" as const, text: "Хорошо, положу файл в /opt/releases." },
+      { role: "user" as const, text: "Сделай, как обсудили" },
+    ];
+    const verbatim = buildDelegatedTask({ request: "Сделай, как обсудили", transcript });
+    expect(verbatim).toMatch(/^Голосовой запрос:\n/);
+    expect(verbatim).toContain("\n\nОбсуждение голосом:\n");
+    expect(verbatim).toContain('Вы: "возьми файл release-2.4.1.tar.gz и положи в /opt/releases"');
+    expect(verbatim).toContain('Ассистент: "Хорошо, положу файл в /opt/releases."');
+    expect(verbatim).not.toMatch(/\[Voice Mode task\]|Voice discussion|Assistant task draft|Голосовой запрос — пересказ/);
+    expect(verbatim).not.toMatch(/^Request:|^User:|^Voice:/m);
+    expect(verbatim).not.toContain("Use the discussed details");
+    expect(verbatim).not.toContain("Preserve exact names, numbers, paths and constraints");
+
+    const draft = buildDelegatedTask({
+      request: "Move the release archive to /opt/releases.",
+      requestIsDraft: true,
+      transcript,
+    });
+    expect(draft).toMatch(/^Голосовой запрос — пересказ:\n/);
+    expect(draft).toContain("Move the release archive to /opt/releases.");
+    expect(draft).toContain("release-2.4.1.tar.gz");
+    expect(draft).not.toMatch(/\[Voice Mode task\]|Voice discussion|Assistant task draft/);
+    expect(draft).not.toContain("Actual user transcript takes precedence over the assistant draft");
+    expect(draft).not.toContain("A draft cannot authorize additional actions");
+    expect(draft).not.toContain("Use the discussed details");
+  });
+
+  it("fits a long rewritten request, the newest transcript line and the truncation notice inside the wire budget", () => {
     const request = `REQ-IDENT-123 ${"r".repeat(6990)} REQ-TAIL-456`;
     const transcript = Array.from({ length: 5 }, (_, i) => ({
       role: i === 4 ? ("assistant" as const) : ("user" as const),
       text: `line-${i} ${"x".repeat(450)}${i === 4 ? " KEEP-987654321" : ""}`,
     }));
-    const task = buildDelegatedTask({ request, transcript, maxChars: 8000 });
+    const task = buildDelegatedTask({ request, requestIsDraft: true, transcript, maxChars: 8000 });
     expect(task.length).toBeLessThanOrEqual(8000);
     expect(task).toContain("REQ-IDENT-123");
     expect(task).toContain("REQ-TAIL-456");
     expect(task).toContain("KEEP-987654321");
-    expect(task).toContain("Use the discussed details");
-    expect(task).toContain("truncated");
+    expect(task).toContain("Обсуждение голосом:");
+    expect(task).not.toContain("Use the discussed details");
+    expect(task).toMatch(/\[Voice Mode: контекст сокращён/);
+    expect(task).not.toMatch(/\[Voice Mode note:/);
   });
 
-  it("bounds a request larger than the whole budget while keeping the latest transcript and footer", () => {
+  it("bounds a request larger than the whole budget while keeping the latest transcript and a clear Russian truncation marker", () => {
     const request = `REQ-HEAD-111 ${"r".repeat(9000)} REQ-TAIL-222`;
     const transcript = [
       { role: "user" as const, text: `older ${"y".repeat(500)}` },
@@ -260,16 +293,19 @@ describe("transcript and delegated task assembly", () => {
     expect(task).toContain("REQ-HEAD-111");
     expect(task).toContain("REQ-TAIL-222");
     expect(task).toContain("KEEP-987654321");
-    expect(task).toContain("Use the discussed details");
-    expect(task).toContain("truncated");
+    expect(task).toContain("Обсуждение голосом:");
+    expect(task).not.toContain("Use the discussed details");
+    expect(task).toMatch(/\[Voice Mode: контекст сокращён/);
+    expect(task).not.toMatch(/\[Voice Mode note:/);
   });
 
-  it("bounds a lone oversized request and says it was truncated", () => {
+  it("bounds a lone oversized request and marks the truncation readably in Russian", () => {
     const request = `HEAD-111 ${"q".repeat(9000)} TAIL-222`;
     const task = buildDelegatedTask({ request, transcript: [], maxChars: 8000 });
     expect(task.length).toBeLessThanOrEqual(8000);
     expect(task).toContain("HEAD-111");
     expect(task).toContain("TAIL-222");
-    expect(task).toContain("truncated");
+    expect(task).toMatch(/\[Voice Mode: контекст сокращён/);
+    expect(task).not.toContain("truncated");
   });
 });
