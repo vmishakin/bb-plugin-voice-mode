@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11-rei.5
+
+- The voice stage is no longer a full-screen modal. It is now a compact translucent panel just above the composer, measured from the composer form's top edge (so it never covers the input and follows the input as it grows), with the orb and mic toggle inside. The layer ignores pointer events, so the thread above stays visible, scrollable, selectable and clickable — only the orb and the mic button take clicks. Removed the dialog semantics and the autofocus (the panel no longer steals focus from the thread). Status, hints, captions, mute states and the orb animation are unchanged.
+
 ## 0.3.11-rei.4
 
 - Replace the live bottom pill (waveform bars, "Listening" text, mute and end) with a full-screen voice stage: one centered orb that swells and lifts with the live audio level (your mic while you talk, the voice model's voice while it speaks), a microphone toggle below it, and a tap on the orb to end the voice chat. The orb turns blue while the model speaks, greys out and settles while your mic is muted, and the status line spells out "Listening · microphone muted" / "Speaking · microphone muted". Error captions show in the stage and a tap on the orb dismisses them. Keyboard focus lands on the orb when the stage opens; reduced-motion and hidden-tab behavior match the old waveform. The sidebar/widget shown while the thread is off screen is unchanged.

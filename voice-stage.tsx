@@ -1,9 +1,10 @@
-// Full-screen voice stage, modeled on ChatGPT's voice mode: one centered orb
-// that swells and lifts with the live audio level (the microphone while the
-// user talks, the model's voice while it speaks), a microphone toggle below
-// it, and a tap on the orb to end the voice chat. It replaces the bottom pill
-// that used to carry the waveform, status, mute and end controls.
-import { useEffect, useRef } from "react";
+// Floating voice stage, modeled on ChatGPT's voice mode but non-modal: a
+// compact translucent panel just above the composer with one orb that swells
+// and lifts with the live audio level (the microphone while the user talks,
+// the model's voice while it speaks), a microphone toggle below it, and a tap
+// on the orb to end the voice chat. The layer around the panel ignores pointer
+// events, so the thread above stays visible, scrollable and clickable.
+import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Phase, VoiceSession } from "./session";
 
 export const VOICE_LABELS: Record<Phase, string> = {
@@ -80,6 +81,7 @@ export function VoiceStage({
   muted,
   caption,
   detail,
+  composer = null,
 }: {
   session: VoiceSession;
   phase: Phase;
@@ -87,15 +89,38 @@ export function VoiceStage({
   caption: string;
   /** Tooltip: agent status plus the caption, same as the pill's. */
   detail: string;
+  /**
+   * The thread composer on screen: the panel sits just above its top edge so
+   * it never covers the input, however tall the input grows.
+   */
+  composer?: HTMLElement | null;
 }) {
+  const stage = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLSpanElement>(null);
-  const orb = useRef<HTMLButtonElement>(null);
   // Kept across effect runs, so muting eases the orb down from where it is.
   const energy = useRef(0);
 
-  useEffect(() => {
-    orb.current?.focus({ preventScroll: true });
-  }, []);
+  // Measure the composer: the distance from the viewport bottom to its top
+  // edge is where the panel's bottom sits. ResizeObserver follows a growing
+  // input (new lines, attachments); resize covers window and keyboard changes.
+  useLayoutEffect(() => {
+    const el = stage.current;
+    if (!el || !composer) return;
+    const place = () => {
+      const viewport =
+        typeof window.innerHeight === "number" && Number.isFinite(window.innerHeight) ? window.innerHeight : 0;
+      const above = Math.max(0, viewport - composer.getBoundingClientRect().top);
+      el.style.setProperty("--vm-above-input", `${Math.round(above)}px`);
+    };
+    place();
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
+    resize?.observe(composer);
+    window.addEventListener("resize", place);
+    return () => {
+      resize?.disconnect();
+      window.removeEventListener("resize", place);
+    };
+  }, [composer]);
 
   useEffect(() => {
     const el = body.current;
@@ -157,45 +182,48 @@ export function VoiceStage({
 
   return (
     <div
+      ref={stage}
       className="voice-mode-stage"
-      role="dialog"
-      aria-modal="true"
+      role="group"
       aria-label="Voice chat"
       data-voice-mode-stage=""
       data-phase={phase}
       data-muted={muted}
     >
-      <button
-        ref={orb}
-        type="button"
-        className="voice-mode-orb"
-        aria-label={failed ? "Dismiss voice mode error" : "End voice mode"}
-        title={failed ? caption || "Dismiss" : "End voice mode"}
-        onClick={() => void (failed ? session.dismissError() : session.stop())}
-      >
-        <span ref={body} className="voice-mode-orb__body" aria-hidden>
-          <span className="voice-mode-orb__halo" />
-          <span className="voice-mode-orb__core" />
-        </span>
-      </button>
-      <button
-        type="button"
-        className="voice-mode-mic"
-        aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-        aria-pressed={muted}
-        title={muted ? "Unmute microphone" : "Mute microphone (voice mode stays on)"}
-        disabled={!micActive}
-        onClick={() => session.setMuted(!muted)}
-      >
-        <MicGlyph off={muted} />
-      </button>
-      <div className="voice-mode-stage__footer" title={detail || undefined}>
-        <span role="status" aria-live="polite" className="voice-mode-stage__status">
-          {status}
-        </span>
-        <p className="voice-mode-stage__hint">{failed ? "Tap the circle to dismiss" : "Tap the circle to end"}</p>
+      <div className="voice-mode-panel">
+        <p className="voice-mode-stage__caption" title={caption || undefined}>
+          {failed ? "" : caption}
+        </p>
+        <button
+          type="button"
+          className="voice-mode-orb"
+          aria-label={failed ? "Dismiss voice mode error" : "End voice mode"}
+          title={failed ? caption || "Dismiss" : "End voice mode"}
+          onClick={() => void (failed ? session.dismissError() : session.stop())}
+        >
+          <span ref={body} className="voice-mode-orb__body" aria-hidden>
+            <span className="voice-mode-orb__halo" />
+            <span className="voice-mode-orb__core" />
+          </span>
+        </button>
+        <button
+          type="button"
+          className="voice-mode-mic"
+          aria-label={muted ? "Unmute microphone" : "Mute microphone"}
+          aria-pressed={muted}
+          title={muted ? "Unmute microphone" : "Mute microphone (voice mode stays on)"}
+          disabled={!micActive}
+          onClick={() => session.setMuted(!muted)}
+        >
+          <MicGlyph off={muted} />
+        </button>
+        <div className="voice-mode-stage__footer" title={detail || undefined}>
+          <span role="status" aria-live="polite" className="voice-mode-stage__status">
+            {status}
+          </span>
+          <p className="voice-mode-stage__hint">{failed ? "Tap the circle to dismiss" : "Tap the circle to end"}</p>
+        </div>
       </div>
-      <p className="voice-mode-stage__caption">{failed ? "" : caption}</p>
     </div>
   );
 }

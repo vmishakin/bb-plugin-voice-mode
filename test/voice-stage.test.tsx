@@ -39,7 +39,7 @@ let session: {
   dismissError: ReturnType<typeof vi.fn>;
 };
 
-const render = (phase: Phase, muted = false, caption = "") =>
+const render = (phase: Phase, muted = false, caption = "", composer: HTMLElement | null = null) =>
   act(() =>
     root.render(
       <VoiceStage
@@ -48,6 +48,7 @@ const render = (phase: Phase, muted = false, caption = "") =>
         muted={muted}
         caption={caption}
         detail={caption}
+        composer={composer}
       />,
     ),
   );
@@ -141,9 +142,23 @@ describe("VoiceStage", () => {
     expect(mic().disabled).toBe(true);
   });
 
-  it("moves focus to the orb when the stage opens", () => {
+  it("is a non-modal group, not a dialog, and does not take focus from the thread", () => {
     render("listening");
-    expect(document.activeElement).toBe(orb());
+    expect(container.querySelector('[role="dialog"], [aria-modal]')).toBeNull();
+    expect(container.querySelector("[data-voice-mode-stage]")!.getAttribute("role")).toBe("group");
+    expect(document.activeElement).not.toBe(orb());
+  });
+
+  it("sits just above the composer input and follows its height", () => {
+    const composer = document.body.appendChild(document.createElement("form"));
+    const rect = vi.spyOn(composer, "getBoundingClientRect").mockReturnValue({ top: 640 } as DOMRect);
+    render("listening", false, "", composer);
+    const stage = container.querySelector<HTMLElement>("[data-voice-mode-stage]")!;
+    expect(stage.style.getPropertyValue("--vm-above-input")).toBe(`${window.innerHeight - 640}px`);
+    rect.mockReturnValue({ top: 560 } as DOMRect);
+    act(() => window.dispatchEvent(new Event("resize")));
+    expect(stage.style.getPropertyValue("--vm-above-input")).toBe(`${window.innerHeight - 560}px`);
+    composer.remove();
   });
 
   it("animates with the audio level while listening", () => {

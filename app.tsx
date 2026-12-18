@@ -467,10 +467,19 @@ function ThreadComposerVoice({
   const detail = [state.agentStatus ? `Status: ${statusLabel(state.agentStatus)}` : "", state.caption]
     .filter(Boolean)
     .join("\n");
+  // The composer form is the panel's floor: it sits just above the input.
+  const composerEl = host?.closest("form") ?? null;
   const stage =
     hosted && showing ? (
       createPortal(
-        <VoiceStage session={session} phase={phase} muted={state.muted} caption={state.caption} detail={detail} />,
+        <VoiceStage
+          session={session}
+          phase={phase}
+          muted={state.muted}
+          caption={state.caption}
+          detail={detail}
+          composer={composerEl}
+        />,
         document.body,
       )
     ) : null;
