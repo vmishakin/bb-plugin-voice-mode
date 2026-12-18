@@ -1,5 +1,14 @@
 # Changelog
 
+## 0.3.11-rei.9
+
+- Replace the scaling CSS orb with a low-poly 3D sphere drawn on a small 2D canvas (`voice-orb.tsx`; subdivided icosahedron, 80 even triangles — round silhouette, no outline, soft specular). It spins clockwise from left to right (around the vertical axis like a planet): slow in silence, fast while someone talks, with small particles orbiting around it (behind and in front of the sphere).
+- Mood colours and speed: neutral slate and ~12°/s when silent; warm orange and ~84°/s while the user speaks (mic level above a threshold, held ~420 ms so words do not flicker); cool cyan/indigo and ~64°/s while the voice model speaks; red and nearly still on error. Muted listening stays neutral.
+- Tap feedback P1: the orb presses in with a spring on pointer down and bounces back on release, plus a soft highlight; no vibration. Reduced motion draws one still sphere (colour still follows state, no spin/particles/bounce); hidden tabs pause the loop; the loop runs continuously otherwise.
+- Add synthesized connect/disconnect sound cues (set S1, `sounds.ts`): warm rising two-note sine bloop on connect (D5→A5), darker, quieter falling triangle pair on disconnect (E5→A4), low-passed, no audio files; primed on the start click for browser autoplay rules. New **Sound cues** setting (`sounds`, default on) in Voice & behavior and `bb voice-mode config`.
+- Unchanged: non-modal panel above the composer, 68px mic toggle, status/hint/caption, click-through layer, scroll reserve, and click-to-end behaviour.
+
+
 ## 0.3.11-rei.8
 
 - Fix scroll jitter at the bottom of the chat while the voice panel is open. The reserved trailing padding was keyed on bb's `[data-scroll-attached]` attribute, which bb adds only while the thread is at the bottom and removes as soon as you scroll away: near the bottom the padding (and content height) switched on and off, so the scroll position bounced. The plugin now marks the scroll content element itself (`data-voice-mode-content`, found as the sibling before `[data-scroll-footer]`) and keeps the padding stable whether or not bb considers the thread attached. The prototype page also has a fixed height now so an auto-height preview host cannot grow in a loop as the reserve changes.

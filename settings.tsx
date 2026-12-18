@@ -78,6 +78,7 @@ const DEFAULT_SETTINGS: VoiceSettings = {
   messageText: "verbatim",
   prefixMessages: false,
   speechSensitivity: "medium",
+  sounds: true,
   additionalInstructions: "",
   userContext: "",
 };
@@ -505,6 +506,7 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
   const values = state.snapshot ?? DEFAULT_SETTINGS;
   const locked = state.snapshot === null;
   const tagLabel = useId();
+  const soundLabel = useId();
 
   return (
     <Card>
@@ -555,6 +557,19 @@ export function VoiceBehaviorSettings(_props: PluginSettingsSectionProps) {
           options={MESSAGE_TEXT_OPTIONS}
           disabled={locked}
           onChange={(messageText) => void state.save({ messageText })}
+        />
+      </Row>
+      <Row
+        label="Sound cues"
+        labelId={soundLabel}
+        inline
+        description="Short synthesized tones when the voice model connects and when voice mode ends."
+      >
+        <Switch
+          checked={values.sounds}
+          disabled={locked}
+          labelledBy={soundLabel}
+          onChange={(sounds) => void state.save({ sounds })}
         />
       </Row>
       <Row

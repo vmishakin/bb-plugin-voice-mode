@@ -1,10 +1,12 @@
 // @vitest-environment jsdom
-// The voice stage: one orb that ends the chat, a mic toggle below it, clear
-// states, and an orb animation that must not run when nobody can see it.
+// The voice stage: a low-poly orb canvas that ends the chat, a mic toggle
+// below it, clear states, mood/colour/speed rules and an animation loop that
+// must not run when nobody can see it.
 import { act } from "react";
 import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
-import { orbTarget, VoiceStage } from "../voice-stage";
+import { VOICE_HOLD_MS, orbMood, resolveOrbMood } from "../voice-orb";
+import { VoiceStage } from "../voice-stage";
 import type { Phase, VoiceSession } from "../session";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -20,11 +22,8 @@ function frame() {
   for (const run of due) run(now);
   return due.length > 0;
 }
-/** Run frames until the loop stops asking for more, up to `limit`. */
-function runUntilIdle(limit = 500) {
-  let count = 0;
-  while (count < limit && frame()) count++;
-  return count;
+function runFrames(count: number) {
+  for (let i = 0; i < count; i++) frame();
 }
 
 let reducedMotion: boolean;
@@ -53,13 +52,30 @@ const render = (phase: Phase, muted = false, caption = "", composer: HTMLElement
     ),
   );
 const orb = () => container.querySelector<HTMLButtonElement>(".voice-mode-orb")!;
+const canvas = () => container.querySelector<HTMLCanvasElement>(".voice-mode-orb__canvas")!;
 const mic = () => container.querySelector<HTMLButtonElement>(".voice-mode-mic")!;
 const status = () => container.querySelector<HTMLElement>(".voice-mode-stage__status")!.textContent;
-const amp = () => Number(container.querySelector<HTMLElement>(".voice-mode-orb__body")!.style.getPropertyValue("--vm-amp"));
 const setHidden = (value: boolean) => {
   hidden = value;
   document.dispatchEvent(new Event("visibilitychange"));
 };
+
+/** A no-op 2D context so the drawing code runs in jsdom without a canvas package. */
+function fakeContext(): CanvasRenderingContext2D {
+  return new Proxy(
+    {},
+    {
+      get(_target, key) {
+        if (key === "createRadialGradient") return () => ({ addColorStop: () => {} });
+        if (key === "createLinearGradient") return () => ({ addColorStop: () => {} });
+        return () => {};
+      },
+      set() {
+        return true;
+      },
+    },
+  ) as unknown as CanvasRenderingContext2D;
+}
 
 beforeEach(() => {
   pending = new Map();
@@ -76,6 +92,7 @@ beforeEach(() => {
   vi.stubGlobal("cancelAnimationFrame", (id: number) => pending.delete(id));
   vi.stubGlobal("matchMedia", (query: string) => ({ matches: reducedMotion && query.includes("reduce") }));
   vi.spyOn(document, "hidden", "get").mockImplementation(() => hidden);
+  vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(fakeContext());
   container = document.body.appendChild(document.createElement("div"));
   root = createRoot(container);
 });
@@ -87,21 +104,36 @@ afterEach(() => {
   vi.unstubAllGlobals();
 });
 
-describe("orbTarget", () => {
-  it("breathes while connecting, reacts to speech, and stays still when muted or failed", () => {
-    expect(orbTarget(0, "connecting", false, 0)).toBeGreaterThan(0);
-    expect(orbTarget(0.2, "listening", false, 0)).toBeGreaterThan(0.5);
-    expect(orbTarget(0.2, "listening", true, 0)).toBe(0);
-    // The model's voice still moves the orb while only your mic is muted.
-    expect(orbTarget(0.2, "speaking", true, 0)).toBeGreaterThan(0.5);
-    expect(orbTarget(0.2, "error", false, 0)).toBe(0);
+describe("orb mood", () => {
+  it("picks the colour by who is talking and stays calm when muted or failed", () => {
+    expect(orbMood("listening", false, 0)).toBe("idle");
+    expect(orbMood("listening", false, 0.1)).toBe("user");
+    expect(orbMood("listening", true, 0.1)).toBe("idle");
+    expect(orbMood("speaking", false, 0)).toBe("assistant");
+    // The model's voice still colours the orb while only your mic is muted.
+    expect(orbMood("speaking", true, 0.1)).toBe("assistant");
+    expect(orbMood("error", false, 0.1)).toBe("error");
+    expect(orbMood("connecting", false, 0)).toBe("idle");
+  });
+
+  it("holds the warm user mood briefly after speech stops so it does not flicker", () => {
+    const first = resolveOrbMood("listening", false, 0.1, 1000, -Infinity);
+    expect(first).toEqual({ mood: "user", lastVoiceAt: 1000 });
+    const during = resolveOrbMood("listening", false, 0, 1000 + VOICE_HOLD_MS - 10, first.lastVoiceAt);
+    expect(during).toEqual({ mood: "user", lastVoiceAt: 1000 });
+    const after = resolveOrbMood("listening", false, 0, 1000 + VOICE_HOLD_MS + 10, during.lastVoiceAt);
+    expect(after).toEqual({ mood: "idle", lastVoiceAt: 1000 });
+    // Other moods are never held.
+    expect(resolveOrbMood("speaking", false, 0, 1000, 1000).mood).toBe("assistant");
+    expect(resolveOrbMood("error", false, 0.1, 1000, 1000).mood).toBe("error");
   });
 });
 
 describe("VoiceStage", () => {
-  it("shows the orb and the mic toggle with the live status", () => {
+  it("shows the orb canvas and the mic toggle with the live status", () => {
     render("listening");
     expect(orb().getAttribute("aria-label")).toBe("End voice mode");
+    expect(canvas()).toBeTruthy();
     expect(status()).toBe("Listening");
     expect(mic().getAttribute("aria-label")).toBe("Mute microphone");
     expect(mic().getAttribute("aria-pressed")).toBe("false");
@@ -120,6 +152,15 @@ describe("VoiceStage", () => {
     act(() => orb().click());
     expect(session.dismissError).toHaveBeenCalledTimes(1);
     expect(session.stop).toHaveBeenCalledTimes(1);
+  });
+
+  it("gives the orb a springy press state while the pointer is down", () => {
+    render("listening");
+    expect(orb().hasAttribute("data-pressed")).toBe(false);
+    act(() => orb().dispatchEvent(new Event("pointerdown", { bubbles: true })));
+    expect(orb().getAttribute("data-pressed")).toBe("true");
+    act(() => orb().dispatchEvent(new Event("pointerup", { bubbles: true })));
+    expect(orb().hasAttribute("data-pressed")).toBe(false);
   });
 
   it("toggles the microphone below the orb and says when it is muted", () => {
@@ -200,49 +241,38 @@ describe("VoiceStage", () => {
     root = createRoot(container);
   });
 
-  it("animates with the audio level while listening", () => {
+  it("colours the orb by mood: idle in silence, warm for the user, cool for the model, red on error", () => {
     render("listening");
     expect(pending.size).toBe(1);
-    level = 0.15;
-    for (let i = 0; i < 30; i++) frame();
-    expect(pending.size).toBe(1);
-    expect(amp()).toBeGreaterThan(0.2);
-  });
+    runFrames(2);
+    expect(orb().dataset.mood).toBe("idle");
 
-  it("stops asking for frames once the orb settles while muted, and starts again on unmute", () => {
-    render("listening");
-    for (let i = 0; i < 30; i++) frame();
-    render("listening", true);
-    expect(amp()).toBeGreaterThan(0);
-    const frames = runUntilIdle();
-    expect(frames).toBeLessThan(60);
-    expect(pending.size).toBe(0);
-    expect(amp()).toBe(0);
-
-    render("listening", false);
-    expect(pending.size).toBe(1);
-    for (let i = 0; i < 10; i++) frame();
-    expect(amp()).toBeGreaterThan(0);
-  });
-
-  it("draws one still orb under reduced motion and never asks for a frame", () => {
-    reducedMotion = true;
-    render("listening");
-    expect(pending.size).toBe(0);
-    expect(amp()).toBeGreaterThan(0);
-
-    render("listening", true);
-    expect(pending.size).toBe(0);
-    expect(amp()).toBe(0);
+    level = 0.1;
+    runFrames(2);
+    expect(orb().dataset.mood).toBe("user");
 
     render("speaking");
-    expect(pending.size).toBe(0);
-    expect(amp()).toBeGreaterThan(0);
+    runFrames(2);
+    expect(orb().dataset.mood).toBe("assistant");
+
+    render("error");
+    runFrames(2);
+    expect(orb().dataset.mood).toBe("error");
   });
 
-  it("pauses while the tab is hidden and resumes when it is back", () => {
-    render("speaking");
-    frame();
+  it("stays idle while the microphone is muted", () => {
+    render("listening", true);
+    level = 0.1;
+    runFrames(4);
+    expect(orb().dataset.mood).toBe("idle");
+  });
+
+  it("keeps rendering frames in silence (slow spin) and pauses while the tab is hidden", () => {
+    render("listening");
+    expect(pending.size).toBe(1);
+    runFrames(4);
+    expect(pending.size).toBe(1);
+
     act(() => setHidden(true));
     expect(pending.size).toBe(0);
     expect(frame()).toBe(false);
@@ -251,6 +281,21 @@ describe("VoiceStage", () => {
     expect(pending.size).toBe(1);
     frame();
     expect(pending.size).toBe(1);
+  });
+
+  it("draws one still orb under reduced motion and never asks for a frame", () => {
+    reducedMotion = true;
+    render("listening");
+    expect(pending.size).toBe(0);
+    expect(orb().dataset.mood).toBe("idle");
+
+    render("speaking");
+    expect(pending.size).toBe(0);
+    expect(orb().dataset.mood).toBe("assistant");
+
+    render("error");
+    expect(pending.size).toBe(0);
+    expect(orb().dataset.mood).toBe("error");
   });
 
   it("cancels its frame and its listener on unmount", () => {

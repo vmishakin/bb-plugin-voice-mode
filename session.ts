@@ -6,6 +6,7 @@ import type { BrowserToServer, ServerToBrowser } from "./server";
 import { Player, startMic } from "./audio";
 import { SPEECH_DETECTION } from "./speech-detection";
 import { newThreadInitSelection, newThreadSelectionProblem, type NewThreadVoiceSelection } from "./new-thread";
+import { playConnectCue, playDisconnectCue, primeCues } from "./sounds";
 
 const PLUGIN_ID = "voice-mode";
 const BARGE_IN_QUIET_CHUNKS = 2;
@@ -133,6 +134,9 @@ export class VoiceSession {
     // click, click plus shortcut) must not open a second socket, and a stop()
     // during the wait must cancel this one.
     if (this.owner) return;
+    // Browsers only allow audio after a gesture: warm the cue context now, in
+    // the click that starts the session.
+    primeCues();
     let selection: NewThreadVoiceSelection | null = null;
     if (this.newThread) {
       const problem = newThreadSelectionProblem(options.selection);
@@ -190,6 +194,7 @@ export class VoiceSession {
       return work;
     };
     const release = async (next: Phase) => {
+      const wasLive = isLive(this.state.phase);
       ended = true;
       bargeInActive = false;
       quietChunks = 0;
@@ -214,6 +219,7 @@ export class VoiceSession {
         ...(next === "off" ? { caption: "" } : {}),
       });
       if (next === "error") this.errorTimer = setTimeout(() => this.dismissError(), ERROR_DISMISS_MS);
+      if (wasLive && next === "off") playDisconnectCue();
     };
     const teardown = () => cleanup("off");
     this.teardown = teardown;
@@ -271,6 +277,7 @@ export class VoiceSession {
               break;
             }
             this.set({ phase: output.playing ? "speaking" : "listening" });
+            playConnectCue();
           } catch (error) {
             if (ended) break;
             this.set({ caption: `${unavailable}: ${error instanceof Error ? error.message : String(error)}` });

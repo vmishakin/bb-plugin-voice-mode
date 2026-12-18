@@ -1,13 +1,14 @@
 // Floating voice stage, modeled on ChatGPT's voice mode but non-modal: a
-// compact translucent panel just above the composer with one orb that swells
-// and lifts with the live audio level (the microphone while the user talks,
-// the model's voice while it speaks), a microphone toggle below it, and a tap
-// on the orb to end the voice chat. The layer around the panel ignores pointer
-// events, so the thread above stays visible, scrollable and clickable, and the
-// chat's scroll area gets trailing padding the height of the panel so the last
+// compact translucent panel just above the composer with one low-poly orb
+// (`VoiceOrb`: spins left to right, orbits particles, changes colour and speed
+// with who is talking), a microphone toggle below it, and a tap on the orb to
+// end the voice chat. The layer around the panel ignores pointer events, so
+// the thread above stays visible, scrollable and clickable, and the chat's
+// scroll area gets trailing padding the height of the panel so the last
 // message can scroll fully into view above it.
-import { useEffect, useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef } from "react";
 import type { Phase, VoiceSession } from "./session";
+import { VoiceOrb } from "./voice-orb";
 
 export const VOICE_LABELS: Record<Phase, string> = {
   off: "Voice mode",
@@ -16,26 +17,6 @@ export const VOICE_LABELS: Record<Phase, string> = {
   speaking: "Speaking",
   error: "Voice mode error",
 };
-
-/** Smoothing per animation frame: the orb eases toward the live level. */
-const EASE = 0.22;
-/** Below this the orb counts as still: a muted mic stops asking for frames. */
-export const SETTLED = 0.01;
-
-/**
- * Target energy 0..1 for the orb at this instant. The mic level is a small
- * RMS value, so it is amplified; the model's voice gets a gentler gain so it
- * does not slam the orb to full size on every word. Connecting breathes on
- * its own, a muted mic stays still, and error/off leave the orb at rest.
- */
-export function orbTarget(level: number, phase: Phase, muted: boolean, now: number): number {
-  if (phase === "connecting") return 0.18 + 0.12 * (0.5 + 0.5 * Math.sin(now / 260));
-  if (phase !== "listening" && phase !== "speaking") return 0;
-  if (phase === "listening" && muted) return 0;
-  const gain = phase === "speaking" ? 5 : 7;
-  const idle = 0.03 + 0.02 * Math.sin(now / 210);
-  return Math.min(1, idle + level * gain);
-}
 
 /** One status line under the controls; the error text is the status then. */
 export function stageStatus(phase: Phase, muted: boolean, caption: string): string {
@@ -99,9 +80,6 @@ export function VoiceStage({
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
-  const body = useRef<HTMLSpanElement>(null);
-  // Kept across effect runs, so muting eases the orb down from where it is.
-  const energy = useRef(0);
 
   // Measure the composer: the distance from the viewport bottom to its top
   // edge is where the panel's bottom sits. ResizeObserver follows a growing
@@ -172,60 +150,6 @@ export function VoiceStage({
     };
   }, [composer]);
 
-  useEffect(() => {
-    const el = body.current;
-    if (!el) return;
-    const paint = (value: number) => {
-      energy.current = value;
-      el.style.setProperty("--vm-amp", value.toFixed(3));
-    };
-
-    // Reduced motion: one still energy per state, and no animation loop at all.
-    if (typeof matchMedia === "function" && matchMedia("(prefers-reduced-motion: reduce)").matches) {
-      const still =
-        phase === "connecting"
-          ? 0.25
-          : phase === "listening" || phase === "speaking"
-            ? muted && phase === "listening"
-              ? 0
-              : 0.2
-            : 0;
-      paint(still);
-      return;
-    }
-
-    let frame = 0;
-    const tick = (now: number) => {
-      frame = 0;
-      const target = orbTarget(session.level(), phase, muted, now);
-      const next = energy.current + (target - energy.current) * EASE;
-      paint(next);
-      // A muted listening orb (or an error) is still once settled: stop asking
-      // for frames until the effect runs again instead of redrawing a still frame.
-      const still = phase === "error" || (phase === "listening" && muted);
-      if (still && next < SETTLED) {
-        paint(0);
-        return;
-      }
-      frame = requestAnimationFrame(tick);
-    };
-    const start = () => {
-      if (!frame && !document.hidden) frame = requestAnimationFrame(tick);
-    };
-    const stop = () => {
-      cancelAnimationFrame(frame);
-      frame = 0;
-    };
-    // Nobody sees a hidden tab's orb; pick it up again when the tab is back.
-    const onVisibility = () => (document.hidden ? stop() : start());
-    document.addEventListener("visibilitychange", onVisibility);
-    start();
-    return () => {
-      document.removeEventListener("visibilitychange", onVisibility);
-      stop();
-    };
-  }, [session, phase, muted]);
-
   const failed = phase === "error";
   const micActive = phase === "listening" || phase === "speaking";
   const status = stageStatus(phase, muted, caption);
@@ -244,18 +168,14 @@ export function VoiceStage({
         <p className="voice-mode-stage__caption" title={caption || undefined}>
           {failed ? "" : caption}
         </p>
-        <button
-          type="button"
-          className="voice-mode-orb"
-          aria-label={failed ? "Dismiss voice mode error" : "End voice mode"}
+        <VoiceOrb
+          session={session}
+          phase={phase}
+          muted={muted}
+          label={failed ? "Dismiss voice mode error" : "End voice mode"}
           title={failed ? caption || "Dismiss" : "End voice mode"}
-          onClick={() => void (failed ? session.dismissError() : session.stop())}
-        >
-          <span ref={body} className="voice-mode-orb__body" aria-hidden>
-            <span className="voice-mode-orb__halo" />
-            <span className="voice-mode-orb__core" />
-          </span>
-        </button>
+          onActivate={() => void (failed ? session.dismissError() : session.stop())}
+        />
         <button
           type="button"
           className="voice-mode-mic"

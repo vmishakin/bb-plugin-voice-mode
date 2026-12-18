@@ -37,6 +37,7 @@ export const VoiceSettingsSchema = z.object({
   messageText: z.enum(MESSAGE_TEXTS),
   prefixMessages: z.boolean(),
   speechSensitivity: z.enum(SPEECH_SENSITIVITIES),
+  sounds: z.boolean(),
   additionalInstructions: z.string(),
   userContext: z.string(),
 });
@@ -49,6 +50,7 @@ export const DEFAULT_VOICE_SETTINGS: VoiceSettings = {
   messageText: "verbatim",
   prefixMessages: false,
   speechSensitivity: "medium",
+  sounds: true,
   additionalInstructions: "",
   userContext: "",
 };

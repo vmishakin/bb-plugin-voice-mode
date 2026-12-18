@@ -37,6 +37,7 @@ import type { VoiceSettings, voiceModeRpcContract } from "./contract";
 import { MIC_BUTTON_SELECTOR, afterNextPaint, compactComposerForms } from "./dom";
 import { LevelWave } from "./level-wave";
 import { VoiceStage, VOICE_LABELS } from "./voice-stage";
+import { setCuesEnabled } from "./sounds";
 import { mountSidebarSlot } from "./sidebar-slot";
 import { useCompactHosts } from "./use-compact-hosts";
 import {
@@ -520,9 +521,14 @@ function useSidebarSlot(enabled: boolean): HTMLElement | null {
  * The user's widget style, read from the plugin's backend and kept current.
  * `isLoading` is true only until the first read answers or fails.
  */
-function useWidgetStyle(): { widgetStyle: VoiceSettings["widgetStyle"] | undefined; isLoading: boolean } {
+function useWidgetStyle(): {
+  widgetStyle: VoiceSettings["widgetStyle"] | undefined;
+  sounds: boolean | undefined;
+  isLoading: boolean;
+} {
   const rpc = useRpc<typeof voiceModeRpcContract>();
   const [widgetStyle, setWidgetStyle] = useState<VoiceSettings["widgetStyle"]>();
+  const [sounds, setSounds] = useState<boolean>();
   const [isLoading, setIsLoading] = useState(true);
   // The latest read; an older one that answers late is dropped.
   const request = useRef(0);
@@ -530,7 +536,10 @@ function useWidgetStyle(): { widgetStyle: VoiceSettings["widgetStyle"] | undefin
     const id = ++request.current;
     try {
       const settings = await rpc.call("settings.get", null);
-      if (id === request.current) setWidgetStyle(settings.widgetStyle);
+      if (id === request.current) {
+        setWidgetStyle(settings.widgetStyle);
+        setSounds(settings.sounds);
+      }
     } catch {
       // Keep the last style read; with none, the pill draws detailed.
     } finally {
@@ -543,7 +552,7 @@ function useWidgetStyle(): { widgetStyle: VoiceSettings["widgetStyle"] | undefin
   useRealtime(SETTINGS_CHANNEL, () => {
     void load();
   });
-  return { widgetStyle, isLoading };
+  return { widgetStyle, sounds, isLoading };
 }
 
 function FloatingVoice() {
@@ -553,6 +562,10 @@ function FloatingVoice() {
   // is loaded long before a pill shows. Read in the pill, it loaded after the
   // pill's first paint, and a compact pill drew detailed for a few frames.
   const settings = useWidgetStyle();
+  // The Sound cues setting lives in the backend; keep the cue player in sync.
+  useEffect(() => {
+    if (typeof settings.sounds === "boolean") setCuesEnabled(settings.sounds);
+  }, [settings.sounds]);
   if (!session) return null;
   // Still loading (a session left within moments of bb starting): wait rather
   // than draw one style and flip. A failed load falls through to detailed.

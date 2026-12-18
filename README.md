@@ -20,9 +20,14 @@ agent is done, and stops talking the moment you talk over it.
 - `app.tsx`, `session.ts`, `audio.ts` — the frontend. A composer action swaps
   bb's send button for the waveform while the composer is empty and the agent
   is idle. While a session runs, a compact translucent voice panel floats just
-  above the composer: one orb that swells and lifts with the live audio level,
-  a microphone toggle below it, and a tap on the orb to end the chat (see
-  `voice-stage.tsx`). The thread stays visible, scrollable and clickable behind
+  above the composer: a low-poly 3D orb (`voice-orb.tsx`) that spins clockwise
+  left to right with small orbiting particles — calm slate and slow in
+  silence, warm orange and fast while you talk, cool cyan/indigo and fast
+  while the voice model talks, red on error — with a springy press on tap; a
+  microphone toggle sits below it, and tapping the orb ends the chat (see
+  `voice-stage.tsx`). Short synthesized sound cues play when the model
+  connects and when voice mode ends (`sounds.ts`; **Sound cues** setting turns
+  them off). The thread stays visible, scrollable and clickable behind
   it — only the orb and the mic button take clicks — and the chat's scroll
   content reserves trailing space the height of the panel, so the last message
   can scroll fully into view above it. Mic capture is 24 kHz PCM with echo cancellation. It uses an AudioWorklet,
@@ -107,6 +112,7 @@ bb voice-mode config unset openaiApiKey     # remove the key
 | `messageText` | `verbatim`, `rewritten` | `verbatim` |
 | `prefixMessages` | `true`, `false` | `false` |
 | `speechSensitivity` | `low`, `medium`, `high` | `medium` |
+| `sounds` | `true`, `false` | `true` |
 | `additionalInstructions` | text appended to the voice base rules | empty |
 | `userContext` | personal context quoted as data at session start | empty |
 | `realtimeModel` | a model id, or empty for the connection's default | empty |
@@ -238,8 +244,9 @@ drops silent frames after a 400 ms hangover. Silent frames do not reset the idle
   permission), the voice tells you to answer it in bb.
 - Talk over the voice to interrupt it. The microphone button below the orb
   mutes and unmutes your mic while the session stays open; tapping the orb
-  ends the voice chat. The orb lifts and grows as you speak, turns blue while
-  the voice model talks, and greys out while your mic is muted.
+  ends the voice chat. The low-poly orb spins slowly in silence, speeds up and
+  turns warm orange while you speak, turns cool cyan/indigo while the voice
+  model speaks, and stays neutral while your mic is muted.
 - Leave the thread (Settings, another thread) and the conversation keeps
   going in a pill at the bottom of the sidebar, above its footer (bottom-left
   of the window when the sidebar is collapsed): mute, end, or ↩ back to the

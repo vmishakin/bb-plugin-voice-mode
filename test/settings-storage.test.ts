@@ -19,6 +19,7 @@ const DEFAULTS = {
   messageText: "verbatim",
   prefixMessages: false,
   speechSensitivity: "medium",
+  sounds: true,
   additionalInstructions: "",
   userContext: "",
 };
@@ -30,6 +31,7 @@ const LEGACY = {
   messageText: "rewritten",
   prefixMessages: true,
   speechSensitivity: "medium",
+  sounds: true,
   additionalInstructions: "",
   userContext: "",
 };
@@ -378,6 +380,7 @@ describe("bb voice-mode config", () => {
       messageText: "rewritten",
       prefixMessages: true,
       speechSensitivity: "medium",
+      sounds: true,
       additionalInstructions: "",
       userContext: "",
       realtimeModel: "",

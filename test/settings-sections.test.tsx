@@ -33,6 +33,7 @@ const snapshot = (overrides: Partial<VoiceSettingsSnapshot> = {}): VoiceSettings
   messageText: "verbatim",
   prefixMessages: false,
   speechSensitivity: "medium",
+  sounds: true,
   additionalInstructions: "",
   userContext: "",
   hasOpenaiApiKey: false,
@@ -99,15 +100,21 @@ describe("Voice & behavior", () => {
     await act(async () => root.render(<VoiceBehaviorSettings />));
     await answer("settings.get", 0, values);
   };
-  const toggle = () => container.querySelector<HTMLButtonElement>('[role="switch"]')!;
+  const switchFor = (label: string) =>
+    Array.from(container.querySelectorAll<HTMLButtonElement>('[role="switch"]')).find(
+      (el) => document.getElementById(el.getAttribute("aria-labelledby")!)?.textContent === label,
+    )!;
+  const toggle = () => switchFor("Tag spoken messages");
+  const soundToggle = () => switchFor("Sound cues");
 
-  it("shows the saved values in seven plainly labelled rows", async () => {
+  it("shows the saved values in eight plainly labelled rows", async () => {
     await mount(snapshot({ voice: "cedar", widgetStyle: "compact", messageText: "rewritten", prefixMessages: true }));
     expect(labels()).toEqual([
       "Voice",
       "Microphone sensitivity",
       "Sidebar widget",
       "Messages to agent",
+      "Sound cues",
       "Tag spoken messages",
       "Additional system instructions",
       "User context",
@@ -116,6 +123,7 @@ describe("Voice & behavior", () => {
     expect(select("vm-widget-style").value).toBe("compact");
     expect(select("vm-message-text").value).toBe("rewritten");
     expect(toggle().getAttribute("aria-checked")).toBe("true");
+    expect(soundToggle().getAttribute("aria-checked")).toBe("true");
     expect(Array.from(select("vm-voice").options).map((option) => option.textContent)).toEqual([
       "Marin",
       "Cedar",
@@ -167,6 +175,14 @@ describe("Voice & behavior", () => {
     await answer("settings.set", 0, snapshot(patch as Partial<VoiceSettingsSnapshot>));
     expect(select(id).value).toBe(value);
     expect(errors()).toEqual([]);
+  });
+
+  it("turns the sound cues off and saves it", async () => {
+    await mount();
+    expect(soundToggle().getAttribute("aria-checked")).toBe("true");
+    await click(soundToggle());
+    expect(callsTo("settings.set").map((call) => call.input)).toEqual([{ sounds: false }]);
+    expect(soundToggle().getAttribute("aria-checked")).toBe("false");
   });
 
   it("names the switch by its label and saves a flip", async () => {

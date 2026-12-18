@@ -30,6 +30,7 @@ const SNAPSHOT: VoiceSettingsSnapshot = {
   messageText: "verbatim",
   prefixMessages: false,
   speechSensitivity: "medium",
+  sounds: true,
   additionalInstructions: "Говори кратко.",
   userContext: "Пользователь, проект /srv/app",
   hasOpenaiApiKey: false,

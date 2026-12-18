@@ -118,7 +118,7 @@ const SETTINGS_MIGRATED_KEY = `${SETTINGS_KV_KEY}:legacy-settings-migrated`;
 const SECRET_MIGRATED_KEY = `${SETTINGS_KV_KEY}:secret-in-file`;
 const API_KEY_FILE = "openai-api-key";
 const LEGACY_SETTING_KEYS = ["connection", "voice", "widgetStyle", "messageText", "prefixMessages"] as const;
-const SETTING_KEYS = [...LEGACY_SETTING_KEYS, "speechSensitivity", "additionalInstructions", "userContext"] as const;
+const SETTING_KEYS = [...LEGACY_SETTING_KEYS, "speechSensitivity", "sounds", "additionalInstructions", "userContext"] as const;
 const MODEL_KEYS = ["realtimeModel", "transcribeModel", "delegationModel"] as const;
 const CONFIG_KEYS = [...SETTING_KEYS, ...MODEL_KEYS, "openaiApiKey"] as const;
 type ConfigKey = (typeof CONFIG_KEYS)[number];
@@ -207,6 +207,7 @@ function parseVoiceSettings(raw: unknown): VoiceSettings {
     widgetStyle: widgetStyle.success ? widgetStyle.data : DEFAULT_VOICE_SETTINGS.widgetStyle,
     messageText: messageText.success ? messageText.data : DEFAULT_VOICE_SETTINGS.messageText,
     speechSensitivity: speechSensitivity.success ? speechSensitivity.data : DEFAULT_VOICE_SETTINGS.speechSensitivity,
+    sounds: typeof source.sounds === "boolean" ? source.sounds : DEFAULT_VOICE_SETTINGS.sounds,
     prefixMessages:
       typeof source.prefixMessages === "boolean" ? source.prefixMessages : DEFAULT_VOICE_SETTINGS.prefixMessages,
     additionalInstructions:
@@ -945,6 +946,9 @@ export default async function plugin(bb: BbPluginApi) {
         return;
       case "speechSensitivity":
         await saveSettings({ speechSensitivity: value === null ? DEFAULT_VOICE_SETTINGS.speechSensitivity : oneOf(key, value, SPEECH_SENSITIVITIES) });
+        return;
+      case "sounds":
+        await saveSettings({ sounds: value === null ? DEFAULT_VOICE_SETTINGS.sounds : booleanValue(key, value) });
         return;
       case "prefixMessages":
         await saveSettings({ prefixMessages: value === null ? DEFAULT_VOICE_SETTINGS.prefixMessages : booleanValue(key, value) });
