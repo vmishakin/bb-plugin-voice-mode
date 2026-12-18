@@ -25,7 +25,10 @@ agent is done, and stops talking the moment you talk over it.
   silence, warm orange and fast while you talk, cool cyan/indigo and fast
   while the voice model talks, red on error — with a springy press on tap; a
   microphone toggle sits below it, and tapping the orb ends the chat (see
-  `voice-stage.tsx`). Short synthesized sound cues play when the model
+  `voice-stage.tsx`). On desktop new-thread screens the panel occupies its own
+  row above the input (no overlap); phones and existing threads keep the
+  floating layout. Closing stops audio immediately and holds the last panel
+  frame for a 300ms press/rebound and fade. Short synthesized sound cues play when the model
   connects and when voice mode ends (`sounds.ts`; **Sound cues** setting turns
   them off). The thread stays visible, scrollable and clickable behind
   it — only the orb and the mic button take clicks — and the chat's scroll

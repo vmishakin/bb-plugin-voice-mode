@@ -36,7 +36,8 @@ import { composerCanStart } from "./compact-hosts";
 import type { VoiceSettings, voiceModeRpcContract } from "./contract";
 import { MIC_BUTTON_SELECTOR, afterNextPaint, compactComposerForms } from "./dom";
 import { LevelWave } from "./level-wave";
-import { VoiceStage, VOICE_LABELS } from "./voice-stage";
+import { VOICE_LABELS } from "./voice-stage";
+import { VoiceStagePresence } from "./voice-stage-presence";
 import { setCuesEnabled } from "./sounds";
 import { mountSidebarSlot } from "./sidebar-slot";
 import { useCompactHosts } from "./use-compact-hosts";
@@ -471,15 +472,16 @@ function ThreadComposerVoice({
   // The composer form is the panel's floor: it sits just above the input.
   const composerEl = host?.closest("form") ?? null;
   const stage =
-    hosted && showing ? (
+    hosted ? (
       createPortal(
-        <VoiceStage
+        <VoiceStagePresence
           session={session}
           phase={phase}
           muted={state.muted}
           caption={state.caption}
           detail={detail}
           composer={composerEl}
+          newThread={newThread && !state.threadId}
         />,
         document.body,
       )

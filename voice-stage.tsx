@@ -6,7 +6,8 @@
 // the thread above stays visible, scrollable and clickable, and the chat's
 // scroll area gets trailing padding the height of the panel so the last
 // message can scroll fully into view above it.
-import { useLayoutEffect, useRef } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
+import { createPortal } from "react-dom";
 import type { Phase, VoiceSession } from "./session";
 import { VoiceOrb } from "./voice-orb";
 
@@ -65,6 +66,8 @@ export function VoiceStage({
   caption,
   detail,
   composer = null,
+  newThread = false,
+  closing = false,
 }: {
   session: VoiceSession;
   phase: Phase;
@@ -77,9 +80,39 @@ export function VoiceStage({
    * it never covers the input, however tall the input grows.
    */
   composer?: HTMLElement | null;
+  newThread?: boolean;
+  closing?: boolean;
 }) {
   const stage = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLDivElement>(null);
+  const [inlineHost, setInlineHost] = useState<HTMLDivElement | null>(null);
+
+  // Desktop compose screen: a real layout row, above the input, rather than
+  // a fixed overlay clamped on top of it. Never used in an existing thread.
+  useLayoutEffect(() => {
+    if (!newThread || !composer) return;
+    let host: HTMLDivElement | null = null;
+    const sync = () => {
+      const desktop = window.innerWidth >= 768;
+      if (desktop && !host) {
+        host = document.createElement("div");
+        host.className = "voice-mode-new-thread-slot";
+        composer.before(host);
+        setInlineHost(host);
+      } else if (!desktop && host) {
+        host.remove();
+        host = null;
+        setInlineHost(null);
+      }
+    };
+    sync();
+    window.addEventListener("resize", sync);
+    return () => {
+      window.removeEventListener("resize", sync);
+      host?.remove();
+      setInlineHost(null);
+    };
+  }, [composer, newThread]);
 
   // Measure the composer: the distance from the viewport bottom to its top
   // edge is where the panel's bottom sits. ResizeObserver follows a growing
@@ -87,7 +120,7 @@ export function VoiceStage({
   useLayoutEffect(() => {
     const el = stage.current;
     const panelEl = panel.current;
-    if (!el || !composer) return;
+    if (!el || !composer || inlineHost) return;
     const place = () => {
       const rect = composer.getBoundingClientRect();
       const viewportH =
@@ -122,7 +155,7 @@ export function VoiceStage({
       resize?.disconnect();
       window.removeEventListener("resize", place);
     };
-  }, [composer]);
+  }, [composer, inlineHost]);
 
   // Reserve room at the end of the thread's scroll content while the panel is
   // up: the panel floats above the composer, so without trailing space the
@@ -169,13 +202,13 @@ export function VoiceStage({
       viewport.removeAttribute("data-voice-mode-reserve");
       viewport.style.removeProperty("--vm-chat-reserve");
     };
-  }, [composer]);
+  }, [composer, inlineHost]);
 
   const failed = phase === "error";
   const micActive = phase === "listening" || phase === "speaking";
   const status = stageStatus(phase, muted, caption);
 
-  return (
+  const view = (
     <div
       ref={stage}
       className="voice-mode-stage"
@@ -184,6 +217,9 @@ export function VoiceStage({
       data-voice-mode-stage=""
       data-phase={phase}
       data-muted={muted}
+      data-layout={inlineHost ? "inline" : "floating"}
+      data-closing={closing ? "true" : undefined}
+      aria-busy={closing || undefined}
     >
       <div ref={panel} className="voice-mode-panel">
         <p className="voice-mode-stage__caption" title={caption || undefined}>
@@ -195,7 +231,7 @@ export function VoiceStage({
           muted={muted}
           label={failed ? "Dismiss voice mode error" : "End voice mode"}
           title={failed ? caption || "Dismiss" : "End voice mode"}
-          onActivate={() => void (failed ? session.dismissError() : session.stop())}
+          onActivate={() => { if (!closing) void (failed ? session.dismissError() : session.stop()); }}
         />
         <button
           type="button"
@@ -203,7 +239,7 @@ export function VoiceStage({
           aria-label={muted ? "Unmute microphone" : "Mute microphone"}
           aria-pressed={muted}
           title={muted ? "Unmute microphone" : "Mute microphone (voice mode stays on)"}
-          disabled={!micActive}
+          disabled={!micActive || closing}
           onClick={() => session.setMuted(!muted)}
         >
           <MicGlyph off={muted} />
@@ -217,4 +253,5 @@ export function VoiceStage({
       </div>
     </div>
   );
+  return inlineHost ? createPortal(view, inlineHost) : view;
 }

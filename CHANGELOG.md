@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.11-rei.12
+
+- Retain the last voice-panel frame for 300 ms after the session stops: show a short orb press/rebound, then fade and lower the panel. Audio/microphone teardown begins immediately; the visual exit does not keep the session running. Repeated activations during the exit are ignored, and restarting cancels the old exit timer. Reduced motion uses a short opacity-only fade.
+- Desktop new-thread screens now host the voice panel in its own layout row above the composer, with a 14px gap. The input moves below the panel instead of being covered by a clamped overlay. The row is removed on close, desktop/mobile resize or binding to an existing thread. Mobile retains the floating layout, existing threads retain their centred overlay and stable scroll reserve.
+- Resume the cue AudioContext from the stop gesture as well as start. Wait for a suspended/interrupted context to resume before scheduling notes against its clock, recreate closed contexts, and discard obsolete pending connect cues when disconnect supersedes them. Sound S1 and its volume are unchanged.
+
 ## 0.3.11-rei.11
 
 - Keep the voice panel on screen on the new-thread compose screen: its composer is tall and sits mid-screen, so anchoring the panel above the composer's top edge pushed it off the top. The panel offset is now clamped so its top stays at least 12px from the viewport top (measured with the panel's own height, re-measured via ResizeObserver); on a thread docked at the bottom nothing changes.

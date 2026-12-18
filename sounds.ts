@@ -22,8 +22,7 @@ function audio(): AudioContext | null {
   const AC = w.AudioContext ?? w.webkitAudioContext;
   if (typeof AC !== "function") return null;
   try {
-    context ??= new AC();
-    if (context.state === "suspended") void context.resume().catch(() => {});
+    if (!context || context.state === "closed") context = new AC();
     return context;
   } catch {
     return null;
@@ -31,8 +30,19 @@ function audio(): AudioContext | null {
 }
 
 /** Call from the click that starts voice chat so later cues are allowed to play. */
+let resuming: Promise<void> | null = null;
+let sequence = 0;
+function resume(ac: AudioContext): Promise<void> {
+  // Safari can interrupt the cue context when the microphone audio route
+  // changes. Schedule notes only AFTER resume resolves, using its new clock.
+  if (!resuming) {
+    resuming = ac.resume().then(() => {}).finally(() => { resuming = null; });
+  }
+  return resuming;
+}
 export function primeCues() {
-  audio();
+  const ac = audio();
+  if (ac && ac.state !== "running") void resume(ac).catch(() => {});
 }
 
 export function playConnectCue() {
@@ -73,6 +83,17 @@ function addTone(
 function cue(mode: "connect" | "disconnect") {
   const ac = audio();
   if (!ac) return;
+  const id = ++sequence;
+  if (ac.state !== "running") {
+    void resume(ac).then(() => {
+      if (enabled && sequence === id && ac.state === "running") scheduleCue(ac, mode);
+    }).catch(() => {});
+    return;
+  }
+  scheduleCue(ac, mode);
+}
+
+function scheduleCue(ac: AudioContext, mode: "connect" | "disconnect") {
   const start = ac.currentTime + 0.01;
   const filter = ac.createBiquadFilter();
   filter.type = "lowpass";

@@ -117,6 +117,53 @@ describe("sound cues", () => {
     expect(gains.some((g) => g.gain.events.some(([, v]) => v === 0.05))).toBe(false);
   });
 
+  it("waits for interrupted audio to resume and uses the resumed clock", async () => {
+    let release!: () => void;
+    class Interrupted extends FakeAudioContext {
+      state = "interrupted";
+      resume() {
+        return new Promise<void>(resolve => { release = () => { this.state = "running"; this.currentTime = 50; resolve(); }; });
+      }
+    }
+    vi.stubGlobal("AudioContext", Interrupted);
+    const cues = await import("../sounds");
+    cues.primeCues();
+    cues.playDisconnectCue();
+    expect(oscillators).toHaveLength(0);
+    release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(oscillators).toHaveLength(2);
+    expect(oscillators[0]!.type).toBe("triangle");
+  });
+
+  it("drops an obsolete connect cue if disconnect was requested while resuming", async () => {
+    let release!: () => void;
+    class Suspended extends FakeAudioContext {
+      state = "suspended";
+      resume() { return new Promise<void>(resolve => { release = () => { this.state = "running"; resolve(); }; }); }
+    }
+    vi.stubGlobal("AudioContext", Suspended);
+    const cues = await import("../sounds");
+    cues.playConnectCue();
+    cues.playDisconnectCue();
+    release();
+    await new Promise(resolve => setTimeout(resolve, 0));
+    expect(oscillators).toHaveLength(2);
+    expect(oscillators.every(o => o.type === "triangle")).toBe(true);
+  });
+
+  it("recreates a closed context instead of scheduling into it", async () => {
+    let current!: FakeAudioContext;
+    class Closeable extends FakeAudioContext { constructor() { super(); current = this; } }
+    vi.stubGlobal("AudioContext", Closeable);
+    const cues = await import("../sounds");
+    cues.primeCues();
+    current.state = "closed";
+    cues.playDisconnectCue();
+    expect(contexts).toBe(2);
+    expect(oscillators).toHaveLength(2);
+  });
+
   it("turns off with the Sound cues setting", async () => {
     vi.stubGlobal("AudioContext", FakeAudioContext);
     const cues = await import("../sounds");

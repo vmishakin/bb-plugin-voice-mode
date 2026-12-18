@@ -119,6 +119,8 @@ export class VoiceSession {
   }
 
   async stop() {
+    // Unlock/resume inside the stop gesture too, before teardown awaits.
+    if (this.teardown || this.stopping) primeCues();
     // Also abandons a start() that is still waiting for another session to end.
     this.owner = 0;
     const run = this.teardown;

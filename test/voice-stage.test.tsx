@@ -7,6 +7,7 @@ import { createRoot, type Root } from "react-dom/client";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { VOICE_HOLD_MS, orbMood, resolveOrbMood } from "../voice-orb";
 import { VoiceStage } from "../voice-stage";
+import { VoiceStagePresence, STAGE_EXIT_MS } from "../voice-stage-presence";
 import type { Phase, VoiceSession } from "../session";
 
 (globalThis as { IS_REACT_ACT_ENVIRONMENT?: boolean }).IS_REACT_ACT_ENVIRONMENT = true;
@@ -130,6 +131,66 @@ describe("orb mood", () => {
 });
 
 describe("VoiceStage", () => {
+  it("retains the last frame for a visible press and fade after stopping, then removes it", () => {
+    vi.useFakeTimers();
+    const renderPresence = (phase: Phase) => act(() => root.render(
+      <VoiceStagePresence session={session as unknown as VoiceSession} phase={phase} muted={false} caption="" detail="" />
+    ));
+    renderPresence("listening");
+    act(() => orb().click());
+    expect(session.stop).toHaveBeenCalledTimes(1); // audio stops immediately
+    renderPresence("off");
+    expect(container.querySelector("[data-closing=true]")).not.toBeNull();
+    act(() => vi.advanceTimersByTime(STAGE_EXIT_MS - 1));
+    expect(orb()).not.toBeNull();
+    act(() => vi.advanceTimersByTime(1));
+    expect(orb()).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("cancels the exit timer when a new session starts during the fade", () => {
+    vi.useFakeTimers();
+    const draw = (phase: Phase) => act(() => root.render(
+      <VoiceStagePresence session={session as unknown as VoiceSession} phase={phase} muted={false} caption="" detail="" />
+    ));
+    draw("listening"); draw("off");
+    act(() => vi.advanceTimersByTime(100));
+    draw("connecting");
+    act(() => vi.advanceTimersByTime(500));
+    expect(orb()).not.toBeNull();
+    expect(container.querySelector("[data-closing=true]")).toBeNull();
+    vi.useRealTimers();
+  });
+
+  it("uses an in-flow row only on desktop new-thread screens and cleans it up on handoff", () => {
+    const composer = document.body.appendChild(document.createElement("form"));
+    const draw = (newThread: boolean) => act(() => root.render(
+      <VoiceStage session={session as unknown as VoiceSession} phase="listening" muted={false} caption="" detail="" composer={composer} newThread={newThread} />
+    ));
+    draw(true);
+    expect(composer.previousElementSibling?.className).toBe("voice-mode-new-thread-slot");
+    expect(document.querySelector('[data-layout="inline"]')).not.toBeNull();
+    draw(false); // THREAD binding changes the layout, not the live session
+    expect(document.querySelector(".voice-mode-new-thread-slot")).toBeNull();
+    expect(container.querySelector('[data-layout="floating"]')).not.toBeNull();
+    composer.remove();
+  });
+
+  it("keeps mobile new-thread panels floating, with no row moving the input", () => {
+    const width = vi.spyOn(window, "innerWidth", "get").mockReturnValue(390);
+    const composer = document.body.appendChild(document.createElement("form"));
+    act(() => root.render(<VoiceStage session={session as unknown as VoiceSession} phase="listening" muted={false} caption="" detail="" composer={composer} newThread />));
+    expect(document.querySelector(".voice-mode-new-thread-slot")).toBeNull();
+    expect(container.querySelector('[data-layout="floating"]')).not.toBeNull();
+    width.mockReturnValue(1280);
+    act(() => window.dispatchEvent(new Event("resize")));
+    expect(document.querySelector('[data-layout="inline"]')).not.toBeNull();
+    width.mockReturnValue(390);
+    act(() => window.dispatchEvent(new Event("resize")));
+    expect(document.querySelector(".voice-mode-new-thread-slot")).toBeNull();
+    composer.remove();
+  });
+
   it("shows the orb canvas and the mic toggle with the live status", () => {
     render("listening");
     expect(orb().getAttribute("aria-label")).toBe("End voice mode");

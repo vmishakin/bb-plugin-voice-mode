@@ -122,6 +122,44 @@
   padding-bottom: calc(var(--vm-chat-reserve, 0px) + 1rem) !important;
 }
 
+/* New-thread desktop: reserve actual space above the input, without moving
+   the existing-thread footer or changing the mobile floating layout. */
+.voice-mode-new-thread-slot { display: block; width: 100%; flex-shrink: 0; }
+.voice-mode-stage[data-layout="inline"] {
+  position: relative;
+  inset: auto;
+  padding: 0 0 14px;
+  width: 100%;
+}
+.voice-mode-stage[data-layout="inline"] .voice-mode-panel { transform: none; }
+
+/* Hold the last rendered frame after audio stops: first the press/rebound,
+   then the panel fades and drops 8px. Translation does not replace centring. */
+.voice-mode-stage[data-closing="true"] .voice-mode-panel {
+  animation: voice-mode-panel-out 300ms ease-in forwards;
+}
+.voice-mode-stage[data-closing="true"] .voice-mode-orb__canvas {
+  animation: voice-mode-exit-press 300ms ease-out forwards;
+}
+.voice-mode-stage[data-closing="true"] button { pointer-events: none; }
+@keyframes voice-mode-panel-out {
+  0%, 30% { opacity: 1; translate: 0 0; }
+  100% { opacity: 0; translate: 0 8px; }
+}
+@keyframes voice-mode-exit-press {
+  0% { transform: scale(1); }
+  22% { transform: scale(.90); }
+  48% { transform: scale(1.035); }
+  100% { transform: scale(.96); }
+}
+@media (prefers-reduced-motion: reduce) {
+  .voice-mode-stage[data-closing="true"] .voice-mode-orb__canvas { animation: none; }
+  .voice-mode-stage[data-closing="true"] .voice-mode-panel {
+    animation: voice-mode-exit-fade 100ms linear forwards;
+  }
+  @keyframes voice-mode-exit-fade { to { opacity: 0; } }
+}
+
 /* The orb is the way out of voice mode, so it is a real button with a fixed
    156px hit area; the low-poly sphere, particles and press spring are drawn on
    the canvas inside (see voice-orb.tsx). */
