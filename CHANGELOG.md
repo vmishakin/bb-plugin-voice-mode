@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11-rei.13
+
+- Connecting now shows only small particles moving clockwise on a circular path, without the sphere. Once the session is ready, the low-poly sphere grows from the centre over 420ms while the loader fades into its normal orbiting particles. This transition does not delay audio readiness. Errors retain the red sphere; reduced motion uses static loader dots and an immediate sphere, with no growth animation. Layout, click-to-stop, mute and exit animation are unchanged.
+
 ## 0.3.11-rei.12
 
 - Retain the last voice-panel frame for 300 ms after the session stops: show a short orb press/rebound, then fade and lower the panel. Audio/microphone teardown begins immediately; the visual exit does not keep the session running. Repeated activations during the exit are ignored, and restarting cancels the old exit timer. Reduced motion uses a short opacity-only fade.

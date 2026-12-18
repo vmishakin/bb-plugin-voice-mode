@@ -28,7 +28,9 @@ agent is done, and stops talking the moment you talk over it.
   `voice-stage.tsx`). On desktop new-thread screens the panel occupies its own
   row above the input (no overlap); phones and existing threads keep the
   floating layout. Closing stops audio immediately and holds the last panel
-  frame for a 300ms press/rebound and fade. Short synthesized sound cues play when the model
+  frame for a 300ms press/rebound and fade. While connecting, only a circular
+  particle loader is drawn; readiness reveals the sphere with a 420ms growth
+  animation, without delaying audio. Short synthesized sound cues play when the model
   connects and when voice mode ends (`sounds.ts`; **Sound cues** setting turns
   them off). The thread stays visible, scrollable and clickable behind
   it — only the orb and the mic button take clicks — and the chat's scroll

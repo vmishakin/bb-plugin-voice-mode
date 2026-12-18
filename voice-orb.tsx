@@ -167,6 +167,19 @@ function drawParticles(ctx: CanvasRenderingContext2D, pal: OrbPalette, orbit: nu
   }
 }
 
+// Circular loader uses the same dot sizes/colour as the orbiting particles,
+// but has no sphere, glow or hidden back half. Positive angles turn clockwise.
+function drawLoader(ctx: CanvasRenderingContext2D, pal: OrbPalette, angle: number, alpha = 1) {
+  for (let i = 0; i < PARTICLES.length; i++) {
+    const a = angle + (i / PARTICLES.length) * Math.PI * 2;
+    const tail = i / (PARTICLES.length - 1);
+    ctx.beginPath();
+    ctx.arc(CX + Math.cos(a) * R, CY + Math.sin(a) * R, PARTICLES[i].size * 0.8, 0, Math.PI * 2);
+    ctx.fillStyle = css(pal.part, alpha * (0.25 + 0.65 * tail));
+    ctx.fill();
+  }
+}
+
 function drawSphere(ctx: CanvasRenderingContext2D, pal: OrbPalette, rotDeg: number) {
   // Spin around the vertical axis: the front face travels left -> right
   // (planet style), with a fixed tilt so the pole area reads as 3D.
@@ -307,8 +320,9 @@ export function VoiceOrb({
         setMood(mood);
         if (!ctx) return;
         ctx.clearRect(0, 0, ORB_SIZE, ORB_SIZE);
-        drawSphere(ctx, ORB_PALETTES[mood], 24);
-        if (press.current.down) {
+        if (phase === "connecting") drawLoader(ctx, ORB_PALETTES.idle, 0);
+        else drawSphere(ctx, ORB_PALETTES[mood], 24);
+        if (press.current.down && phase !== "connecting") {
           ctx.beginPath();
           ctx.arc(CX, CY, R, 0, Math.PI * 2);
           ctx.fillStyle = css(ORB_PALETTES[mood].hi, 0.12);
@@ -352,20 +366,31 @@ export function VoiceOrb({
       p.velocity += (targetScale - p.scale) * 260 * dt;
       p.velocity *= Math.exp(-18 * dt);
       p.scale += p.velocity * dt;
-      const pulse = phaseRef.current === "connecting" ? 1 + 0.035 * Math.sin(now / 280) : 1;
-      const scale = (reduced ? 1 : p.scale) * pulse;
+      const loading = phaseRef.current === "connecting";
+      anim.loaderAngle = (anim.loaderAngle + dt * 2.4) % (Math.PI * 2);
+      if (loading) anim.reveal = 0;
+      else if (phaseRef.current === "error") anim.reveal = 1;
+      else anim.reveal = Math.min(1, anim.reveal + dt / 0.42);
+      const grow = 1 - Math.pow(1 - anim.reveal, 3);
+      const scale = p.scale * grow;
 
       if (ctx) {
         ctx.clearRect(0, 0, ORB_SIZE, ORB_SIZE);
-        drawParticles(ctx, anim.pal, anim.orbit, false);
-        ctx.save();
-        ctx.translate(CX, CY);
-        ctx.scale(scale, scale);
-        ctx.translate(-CX, -CY);
-        drawSphere(ctx, anim.pal, anim.rot);
-        ctx.restore();
-        drawParticles(ctx, anim.pal, anim.orbit, true);
-        if (p.down) {
+        if (anim.reveal < 1) drawLoader(ctx, anim.pal, anim.loaderAngle, 1 - anim.reveal);
+        if (!loading && grow > 0) {
+          ctx.save();
+          ctx.globalAlpha = grow;
+          drawParticles(ctx, anim.pal, anim.orbit, false);
+          ctx.save();
+          ctx.translate(CX, CY);
+          ctx.scale(scale, scale);
+          ctx.translate(-CX, -CY);
+          drawSphere(ctx, anim.pal, anim.rot);
+          ctx.restore();
+          drawParticles(ctx, anim.pal, anim.orbit, true);
+          ctx.restore();
+        }
+        if (p.down && !loading) {
           ctx.beginPath();
           ctx.arc(CX, CY, R * p.scale, 0, Math.PI * 2);
           ctx.fillStyle = css(anim.pal.hi, 0.12);
@@ -400,6 +425,7 @@ export function VoiceOrb({
       aria-label={label}
       title={title}
       data-mood={initialMood}
+      data-visual={phase === "connecting" ? "loading" : "sphere"}
       data-pressed={pressed ? "true" : undefined}
       onClick={onActivate}
       onPointerDown={() => {
@@ -425,6 +451,8 @@ interface OrbAnim {
   orbit: number;
   last: number | null;
   lastVoiceAt: number;
+  loaderAngle: number;
+  reveal: number;
   pal: OrbPalette;
 }
 
@@ -437,6 +465,8 @@ function useOrbAnim(): { current: OrbAnim } {
       orbit: 0,
       last: null,
       lastVoiceAt: -Infinity,
+      loaderAngle: 0,
+      reveal: 1,
       pal: {
         base: [...ORB_PALETTES.idle.base],
         hi: [...ORB_PALETTES.idle.hi],

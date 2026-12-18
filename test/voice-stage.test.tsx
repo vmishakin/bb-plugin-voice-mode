@@ -324,6 +324,25 @@ describe("VoiceStage", () => {
     root = createRoot(container);
   });
 
+  it("draws only a circular particle loader while connecting, then grows the sphere on readiness", () => {
+    const lineTo = vi.fn();
+    const scale = vi.fn();
+    const context = fakeContext();
+    vi.spyOn(HTMLCanvasElement.prototype, "getContext").mockReturnValue(new Proxy(context, {
+      get(target, key) { if (key === "lineTo") return lineTo; if (key === "scale") return scale; return Reflect.get(target, key); },
+    }));
+    render("connecting");
+    runFrames(30);
+    expect(lineTo.mock.calls.length).toBe(0); // no triangle faces during loading
+    render("listening");
+    runFrames(2);
+    expect(lineTo).toHaveBeenCalled();
+    expect(scale.mock.calls.some(([x]) => x > 0 && x < 1)).toBe(true);
+    scale.mockClear();
+    runFrames(60);
+    expect(scale.mock.calls.at(-1)?.[0]).toBeCloseTo(1);
+  });
+
   it("colours the orb by mood: idle in silence, warm for the user, cool for the model, red on error", () => {
     render("listening");
     expect(pending.size).toBe(1);
