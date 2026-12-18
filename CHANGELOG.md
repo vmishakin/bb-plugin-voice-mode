@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.8
+
+- Fix scroll jitter at the bottom of the chat while the voice panel is open. The reserved trailing padding was keyed on bb's `[data-scroll-attached]` attribute, which bb adds only while the thread is at the bottom and removes as soon as you scroll away: near the bottom the padding (and content height) switched on and off, so the scroll position bounced. The plugin now marks the scroll content element itself (`data-voice-mode-content`, found as the sibling before `[data-scroll-footer]`) and keeps the padding stable whether or not bb considers the thread attached. The prototype page also has a fixed height now so an auto-height preview host cannot grow in a loop as the reserve changes.
+
+
 ## 0.3.11-rei.7
 
 - Reserve trailing space in the thread's scroll content while the voice panel is visible, sized to the panel height plus its gap to the composer, so scrolling to the very bottom shows the last messages fully above the panel instead of under it. Works on bb's `[data-page-scroll-viewport]` / `[data-scroll-attached]` content, re-measured with `ResizeObserver` when the panel or composer changes height and cleared on unmount. Non-modal behavior, orb, mute controls and the panel's position above the input are unchanged.

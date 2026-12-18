@@ -129,21 +129,32 @@ export function VoiceStage({
   // up: the panel floats above the composer, so without trailing space the
   // last messages stay under it even when scrolled all the way down. The
   // reserve is the panel's full height plus its gap to the composer; the CSS
-  // rule on [data-page-scroll-viewport][data-voice-mode-reserve] adds it on
-  // top of bb's own bottom padding.
+  // rule on [data-page-scroll-viewport][data-voice-mode-reserve]
+  // [data-voice-mode-content] adds it on top of bb's own bottom padding.
+  // The content element is marked by us on purpose: bb's own
+  // [data-scroll-attached] attribute comes and goes as you scroll, and keying
+  // the padding on it made the height (and the scroll position) bounce at the
+  // bottom.
   useLayoutEffect(() => {
     const panelEl = panel.current;
     if (!panelEl || !composer) return;
     const viewport = composer.closest<HTMLElement>("[data-page-scroll-viewport]");
     if (!viewport) return;
-    const content =
-      viewport.querySelector<HTMLElement>("[data-scroll-footer]")?.previousElementSibling ??
-      viewport.querySelector<HTMLElement>("[data-scroll-attached]");
-    if (!(content instanceof HTMLElement)) return;
+    const findContent = (): HTMLElement | null => {
+      const beforeFooter = viewport.querySelector<HTMLElement>("[data-scroll-footer]")?.previousElementSibling;
+      if (beforeFooter instanceof HTMLElement) return beforeFooter;
+      const attached = viewport.querySelector<HTMLElement>("[data-scroll-attached]");
+      return attached;
+    };
+    let marked: HTMLElement | null = null;
     const apply = () => {
       const rect = panelEl.getBoundingClientRect();
       const gap = Math.max(0, composer.getBoundingClientRect().top - rect.bottom);
       const reserve = Math.ceil(rect.height + gap + 8);
+      const content = findContent();
+      if (marked && marked !== content) marked.removeAttribute("data-voice-mode-content");
+      if (content) content.setAttribute("data-voice-mode-content", "");
+      marked = content;
       viewport.setAttribute("data-voice-mode-reserve", "");
       viewport.style.setProperty("--vm-chat-reserve", `${reserve}px`);
     };
@@ -155,6 +166,7 @@ export function VoiceStage({
     return () => {
       resize?.disconnect();
       window.removeEventListener("resize", apply);
+      marked?.removeAttribute("data-voice-mode-content");
       viewport.removeAttribute("data-voice-mode-reserve");
       viewport.style.removeProperty("--vm-chat-reserve");
     };

@@ -184,10 +184,18 @@ describe("VoiceStage", () => {
     expect(viewport.hasAttribute("data-voice-mode-reserve")).toBe(true);
     // panel height 320 + 14px gap to composer + 8px breathing room
     expect(viewport.style.getPropertyValue("--vm-chat-reserve")).toBe("342px");
+    // Our own marker keeps the reserve stable when bb drops data-scroll-attached
+    // as the user scrolls away from the bottom.
+    expect(attached.hasAttribute("data-voice-mode-content")).toBe(true);
+    attached.removeAttribute("data-scroll-attached");
+    act(() => window.dispatchEvent(new Event("resize")));
+    expect(attached.hasAttribute("data-voice-mode-content")).toBe(true);
+    expect(viewport.style.getPropertyValue("--vm-chat-reserve")).toBe("342px");
 
     act(() => root.unmount());
     expect(viewport.hasAttribute("data-voice-mode-reserve")).toBe(false);
     expect(viewport.style.getPropertyValue("--vm-chat-reserve")).toBe("");
+    expect(attached.hasAttribute("data-voice-mode-content")).toBe(false);
     viewport.remove();
     root = createRoot(container);
   });
