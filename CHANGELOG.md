@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.11
+
+- Keep the voice panel on screen on the new-thread compose screen: its composer is tall and sits mid-screen, so anchoring the panel above the composer's top edge pushed it off the top. The panel offset is now clamped so its top stays at least 12px from the viewport top (measured with the panel's own height, re-measured via ResizeObserver); on a thread docked at the bottom nothing changes.
+
+
 ## 0.3.11-rei.10
 
 - Centre the voice panel over the chat column instead of the whole window: bb's sidebar pushes the thread and its composer right of the window centre, so the panel looked off-centre. `VoiceStage` now measures the composer's left/right edges and shifts the panel by half the difference between its left and right margins (`--vm-composer-left` / `--vm-composer-right`), and re-measures on composer and thread-pane resize (sidebar collapse) and window resize. Mobile/centred composers are unchanged (offset 0).

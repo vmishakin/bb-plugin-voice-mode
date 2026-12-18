@@ -210,6 +210,20 @@ describe("VoiceStage", () => {
     composer.remove();
   });
 
+  it("keeps the panel on screen on the tall new-thread composer by clamping under the top edge", () => {
+    vi.spyOn(window, "innerHeight", "get").mockReturnValue(400);
+    render("listening");
+    const panel = container.querySelector<HTMLElement>(".voice-mode-panel")!;
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({ height: 320 } as DOMRect);
+    const composer = document.body.appendChild(document.createElement("form"));
+    vi.spyOn(composer, "getBoundingClientRect").mockReturnValue({ top: 130, left: 100, right: 900 } as DOMRect);
+    render("listening", false, "", composer);
+    const stage = container.querySelector<HTMLElement>("[data-voice-mode-stage]")!;
+    // rawAbove = 400 - 130 = 270, clamped to 400 - 320 - 14 gap - 12 top margin = 54
+    expect(stage.style.getPropertyValue("--vm-above-input")).toBe("54px");
+    composer.remove();
+  });
+
   it("reserves trailing space in the thread scroll area for the panel, and clears it on unmount", () => {
     render("listening");
     const panel = container.querySelector<HTMLElement>(".voice-mode-panel")!;

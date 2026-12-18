@@ -86,6 +86,7 @@ export function VoiceStage({
   // input (new lines, attachments); resize covers window and keyboard changes.
   useLayoutEffect(() => {
     const el = stage.current;
+    const panelEl = panel.current;
     if (!el || !composer) return;
     const place = () => {
       const rect = composer.getBoundingClientRect();
@@ -93,7 +94,14 @@ export function VoiceStage({
         typeof window.innerHeight === "number" && Number.isFinite(window.innerHeight) ? window.innerHeight : 0;
       const viewportW =
         typeof window.innerWidth === "number" && Number.isFinite(window.innerWidth) ? window.innerWidth : 0;
-      const above = Math.max(0, viewportH - (Number.isFinite(rect.top) ? rect.top : 0));
+      const rawAbove = Math.max(0, viewportH - (Number.isFinite(rect.top) ? rect.top : 0));
+      // On the new-thread screen the composer is tall and sits mid-screen, so
+      // "above the composer" would run off the top. Clamp so the panel always
+      // stays fully in view (12px from the top edge); it may cover part of the
+      // composer there, but the panel only catches clicks on the orb and mic.
+      const panelHeight = panelEl ? panelEl.getBoundingClientRect().height : 0;
+      const maxAbove = panelHeight > 0 ? Math.max(0, viewportH - panelHeight - 14 - 12) : rawAbove;
+      const above = Math.min(rawAbove, maxAbove);
       el.style.setProperty("--vm-above-input", `${Math.round(above)}px`);
       // The chat column (and its composer) sits to the right of bb's sidebar,
       // so centring the panel in the window leaves it off-centre over the
@@ -106,6 +114,7 @@ export function VoiceStage({
     place();
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     resize?.observe(composer);
+    if (panelEl) resize?.observe(panelEl);
     const pane = composer.closest<HTMLElement>("[data-thread-window]");
     if (pane) resize?.observe(pane);
     window.addEventListener("resize", place);
