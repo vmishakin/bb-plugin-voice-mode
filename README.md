@@ -23,7 +23,9 @@ agent is done, and stops talking the moment you talk over it.
   above the composer: one orb that swells and lifts with the live audio level,
   a microphone toggle below it, and a tap on the orb to end the chat (see
   `voice-stage.tsx`). The thread stays visible, scrollable and clickable behind
-  it — only the orb and the mic button take clicks. Mic capture is 24 kHz PCM with echo cancellation. It uses an AudioWorklet,
+  it — only the orb and the mic button take clicks — and the chat's scroll
+  content reserves trailing space the height of the panel, so the last message
+  can scroll fully into view above it. Mic capture is 24 kHz PCM with echo cancellation. It uses an AudioWorklet,
   or falls back to ScriptProcessor if the worklet cannot load. Playback stops
   immediately on barge-in.
 - `skills/voice-mode/SKILL.md` — tells the thread's agent how voice messages

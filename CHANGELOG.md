@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.7
+
+- Reserve trailing space in the thread's scroll content while the voice panel is visible, sized to the panel height plus its gap to the composer, so scrolling to the very bottom shows the last messages fully above the panel instead of under it. Works on bb's `[data-page-scroll-viewport]` / `[data-scroll-attached]` content, re-measured with `ResizeObserver` when the panel or composer changes height and cleared on unmount. Non-modal behavior, orb, mute controls and the panel's position above the input are unchanged.
+
+
 ## 0.3.11-rei.6
 
 - Make the microphone mute/unmute button larger: 68px with a 28px icon (was 46px / 20px; 60px / 25px on narrow screens), about 1.5x. The panel's column gap is slightly tighter (8px) to keep it compact; the orb is unchanged and the panel still sits 14px above the composer.

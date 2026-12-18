@@ -112,6 +112,13 @@
   }
 }
 
+/* Trailing space in the thread transcript while the voice panel is up, so the
+   last message scrolls fully into view above the panel. The reserve matches
+   the panel's height plus its gap to the composer; bb's own pb-4 stays. */
+[data-page-scroll-viewport][data-voice-mode-reserve] [data-scroll-attached] {
+  padding-bottom: calc(var(--vm-chat-reserve, 0px) + 1rem) !important;
+}
+
 /* The orb is the way out of voice mode, so it is a real button with a fixed
    156px hit area; only its body moves, never the target. */
 .voice-mode-orb {

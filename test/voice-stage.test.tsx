@@ -161,6 +161,37 @@ describe("VoiceStage", () => {
     composer.remove();
   });
 
+  it("reserves trailing space in the thread scroll area for the panel, and clears it on unmount", () => {
+    render("listening");
+    const panel = container.querySelector<HTMLElement>(".voice-mode-panel")!;
+    vi.spyOn(panel, "getBoundingClientRect").mockReturnValue({
+      top: 180,
+      bottom: 500,
+      height: 320,
+    } as DOMRect);
+
+    const viewport = document.body.appendChild(document.createElement("div"));
+    viewport.setAttribute("data-page-scroll-viewport", "");
+    const inner = viewport.appendChild(document.createElement("div"));
+    const attached = inner.appendChild(document.createElement("div"));
+    attached.setAttribute("data-scroll-attached", "");
+    const footer = inner.appendChild(document.createElement("div"));
+    footer.setAttribute("data-scroll-footer", "");
+    const composer = footer.appendChild(document.createElement("form"));
+    vi.spyOn(composer, "getBoundingClientRect").mockReturnValue({ top: 514 } as DOMRect);
+
+    render("listening", false, "", composer);
+    expect(viewport.hasAttribute("data-voice-mode-reserve")).toBe(true);
+    // panel height 320 + 14px gap to composer + 8px breathing room
+    expect(viewport.style.getPropertyValue("--vm-chat-reserve")).toBe("342px");
+
+    act(() => root.unmount());
+    expect(viewport.hasAttribute("data-voice-mode-reserve")).toBe(false);
+    expect(viewport.style.getPropertyValue("--vm-chat-reserve")).toBe("");
+    viewport.remove();
+    root = createRoot(container);
+  });
+
   it("animates with the audio level while listening", () => {
     render("listening");
     expect(pending.size).toBe(1);

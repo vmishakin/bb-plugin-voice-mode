@@ -3,7 +3,9 @@
 // and lifts with the live audio level (the microphone while the user talks,
 // the model's voice while it speaks), a microphone toggle below it, and a tap
 // on the orb to end the voice chat. The layer around the panel ignores pointer
-// events, so the thread above stays visible, scrollable and clickable.
+// events, so the thread above stays visible, scrollable and clickable, and the
+// chat's scroll area gets trailing padding the height of the panel so the last
+// message can scroll fully into view above it.
 import { useEffect, useLayoutEffect, useRef } from "react";
 import type { Phase, VoiceSession } from "./session";
 
@@ -96,6 +98,7 @@ export function VoiceStage({
   composer?: HTMLElement | null;
 }) {
   const stage = useRef<HTMLDivElement>(null);
+  const panel = useRef<HTMLDivElement>(null);
   const body = useRef<HTMLSpanElement>(null);
   // Kept across effect runs, so muting eases the orb down from where it is.
   const energy = useRef(0);
@@ -119,6 +122,41 @@ export function VoiceStage({
     return () => {
       resize?.disconnect();
       window.removeEventListener("resize", place);
+    };
+  }, [composer]);
+
+  // Reserve room at the end of the thread's scroll content while the panel is
+  // up: the panel floats above the composer, so without trailing space the
+  // last messages stay under it even when scrolled all the way down. The
+  // reserve is the panel's full height plus its gap to the composer; the CSS
+  // rule on [data-page-scroll-viewport][data-voice-mode-reserve] adds it on
+  // top of bb's own bottom padding.
+  useLayoutEffect(() => {
+    const panelEl = panel.current;
+    if (!panelEl || !composer) return;
+    const viewport = composer.closest<HTMLElement>("[data-page-scroll-viewport]");
+    if (!viewport) return;
+    const content =
+      viewport.querySelector<HTMLElement>("[data-scroll-footer]")?.previousElementSibling ??
+      viewport.querySelector<HTMLElement>("[data-scroll-attached]");
+    if (!(content instanceof HTMLElement)) return;
+    const apply = () => {
+      const rect = panelEl.getBoundingClientRect();
+      const gap = Math.max(0, composer.getBoundingClientRect().top - rect.bottom);
+      const reserve = Math.ceil(rect.height + gap + 8);
+      viewport.setAttribute("data-voice-mode-reserve", "");
+      viewport.style.setProperty("--vm-chat-reserve", `${reserve}px`);
+    };
+    apply();
+    const resize = typeof ResizeObserver === "function" ? new ResizeObserver(apply) : null;
+    resize?.observe(panelEl);
+    resize?.observe(composer);
+    window.addEventListener("resize", apply);
+    return () => {
+      resize?.disconnect();
+      window.removeEventListener("resize", apply);
+      viewport.removeAttribute("data-voice-mode-reserve");
+      viewport.style.removeProperty("--vm-chat-reserve");
     };
   }, [composer]);
 
@@ -190,7 +228,7 @@ export function VoiceStage({
       data-phase={phase}
       data-muted={muted}
     >
-      <div className="voice-mode-panel">
+      <div ref={panel} className="voice-mode-panel">
         <p className="voice-mode-stage__caption" title={caption || undefined}>
           {failed ? "" : caption}
         </p>
