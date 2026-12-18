@@ -1,5 +1,6 @@
 /* Voice Mode: our waveform button stands in for bb's send button while the
-   thread composer is empty; the live pill stands in for bb's mic. */
+   thread composer is empty; a live voice chat takes over the screen with the
+   centered voice stage. */
 
 .voice-mode-host {
   display: contents;
@@ -60,6 +61,206 @@
 
 @media (prefers-reduced-motion: reduce) {
   .voice-mode-start::after {
+    transition: none;
+  }
+}
+
+/* ---------------------------------------------------------------------------
+   Full-screen voice stage. One centered orb swells and lifts with the live
+   audio level (--vm-amp, 0..1, set per frame by voice-stage.tsx), a microphone
+   toggle sits below it, and tapping the orb ends the voice chat. */
+
+.voice-mode-stage {
+  position: fixed;
+  inset: 0;
+  z-index: 9999;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 24px;
+  padding: 24px;
+  background: color-mix(in srgb, var(--background) 90%, transparent);
+  backdrop-filter: blur(20px);
+  -webkit-backdrop-filter: blur(20px);
+  color: var(--foreground);
+  animation: voice-mode-stage-in 180ms ease-out;
+}
+
+@keyframes voice-mode-stage-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+/* The orb is the way out of voice mode, so it is a real button with a fixed
+   176px hit area; only its body moves, never the target. */
+.voice-mode-orb {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 176px;
+  height: 176px;
+  padding: 0;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--foreground);
+  cursor: pointer;
+  -webkit-tap-highlight-color: transparent;
+}
+
+.voice-mode-orb:focus-visible,
+.voice-mode-mic:focus-visible {
+  outline: 2px solid var(--ring, var(--primary));
+  outline-offset: 6px;
+}
+
+.voice-mode-orb__body {
+  position: relative;
+  display: block;
+  width: 128px;
+  height: 128px;
+  transform: translateY(calc(var(--vm-amp, 0) * -14px)) scale(calc(1 + var(--vm-amp, 0) * 0.32));
+  will-change: transform;
+}
+
+.voice-mode-orb__halo {
+  position: absolute;
+  inset: -22px;
+  border-radius: 999px;
+  background: radial-gradient(circle, color-mix(in srgb, currentColor 26%, transparent) 0%, transparent 70%);
+  opacity: calc(0.35 + var(--vm-amp, 0) * 0.65);
+}
+
+.voice-mode-orb__core {
+  position: absolute;
+  inset: 0;
+  border-radius: 999px;
+  background:
+    radial-gradient(circle at 32% 28%, color-mix(in srgb, var(--background) 55%, transparent), transparent 46%),
+    currentColor;
+  box-shadow: 0 18px 48px color-mix(in srgb, currentColor 28%, transparent);
+}
+
+.voice-mode-stage[data-muted="true"] .voice-mode-orb {
+  color: var(--muted-foreground);
+}
+
+.voice-mode-stage[data-phase="speaking"] .voice-mode-orb {
+  color: #0ea5e9;
+}
+
+.voice-mode-stage[data-phase="error"] .voice-mode-orb {
+  color: var(--destructive);
+}
+
+/* Microphone toggle: outlined round button under the orb. */
+.voice-mode-mic {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  width: 56px;
+  height: 56px;
+  padding: 0;
+  border: 1px solid var(--border);
+  border-radius: 999px;
+  background: color-mix(in srgb, var(--background) 82%, transparent);
+  color: var(--foreground);
+  cursor: pointer;
+  transition:
+    background-color 140ms ease,
+    border-color 140ms ease,
+    color 140ms ease;
+}
+
+.voice-mode-mic__icon {
+  display: block;
+  width: 24px;
+  height: 24px;
+}
+
+.voice-mode-mic:hover:not(:disabled) {
+  background: var(--state-hover);
+}
+
+.voice-mode-mic:disabled {
+  cursor: default;
+  opacity: 0.45;
+}
+
+.voice-mode-mic[aria-pressed="true"] {
+  border-color: color-mix(in srgb, var(--destructive) 45%, transparent);
+  background: color-mix(in srgb, var(--destructive) 14%, var(--background));
+  color: var(--destructive);
+}
+
+.voice-mode-stage__footer {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 4px;
+  text-align: center;
+}
+
+.voice-mode-stage__status {
+  font-size: 13px;
+  font-weight: 500;
+  line-height: 1.35;
+}
+
+.voice-mode-stage[data-phase="speaking"] .voice-mode-stage__status {
+  color: #0ea5e9;
+}
+
+.voice-mode-stage[data-phase="error"] .voice-mode-stage__status {
+  color: var(--destructive);
+}
+
+.voice-mode-stage__hint {
+  margin: 0;
+  color: var(--muted-foreground);
+  font-size: 12px;
+  line-height: 1.35;
+}
+
+/* Two lines with a fixed height, so a live transcript changing width never
+   makes the orb jump. */
+.voice-mode-stage__caption {
+  display: -webkit-box;
+  max-width: min(560px, 100%);
+  min-height: 2.9em;
+  margin: 0;
+  overflow: hidden;
+  color: var(--muted-foreground);
+  font-size: 13px;
+  line-height: 1.45;
+  text-align: center;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+}
+
+@media (max-width: 480px) {
+  .voice-mode-orb {
+    width: 152px;
+    height: 152px;
+  }
+
+  .voice-mode-orb__body {
+    width: 110px;
+    height: 110px;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .voice-mode-stage {
+    animation: none;
+  }
+
+  .voice-mode-mic {
     transition: none;
   }
 }

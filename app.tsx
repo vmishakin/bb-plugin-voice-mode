@@ -29,7 +29,6 @@ import {
   stopAllSessions,
   subscribeAll,
   undockedSession,
-  type Phase,
   type VoiceSession,
 } from "./session";
 import type { NewThreadVoiceSelection } from "./new-thread";
@@ -37,6 +36,7 @@ import { composerCanStart } from "./compact-hosts";
 import type { VoiceSettings, voiceModeRpcContract } from "./contract";
 import { MIC_BUTTON_SELECTOR, afterNextPaint, compactComposerForms } from "./dom";
 import { LevelWave } from "./level-wave";
+import { VoiceStage, VOICE_LABELS } from "./voice-stage";
 import { mountSidebarSlot } from "./sidebar-slot";
 import { useCompactHosts } from "./use-compact-hosts";
 import {
@@ -46,14 +46,6 @@ import {
   VoiceModeModelSettings,
 } from "./settings";
 import "./app.css";
-
-const LABELS: Record<Phase, string> = {
-  off: "Voice mode",
-  connecting: "Connecting…",
-  listening: "Listening",
-  speaking: "Speaking",
-  error: "Voice mode error",
-};
 
 const cn = (...classes: (string | false | null | undefined)[]) => classes.filter(Boolean).join(" ");
 
@@ -123,14 +115,9 @@ function Glyph({ name, className = "size-4" }: { name: "mic" | "mic-off" | "x" |
 const BUTTON_BASE =
   "inline-flex items-center justify-center rounded-full transition-colors hover:bg-state-hover focus-visible:outline-none focus-visible:ring-1 focus-visible:ring-ring";
 const IDLE = "text-muted-foreground hover:text-foreground";
-const PILL_BUTTON = `${BUTTON_BASE} size-6`;
-const PILL_BUTTON_IDLE = `${PILL_BUTTON} ${IDLE}`;
 // The sidebar pill has more room: bigger hit targets.
 const DOCK_BUTTON = `${BUTTON_BASE} size-8`;
 const DOCK_BUTTON_IDLE = `${DOCK_BUTTON} ${IDLE}`;
-
-/** How long the pill takes to slide open from the waveform button. */
-const EXPAND_MS = 220;
 
 const STATUS_LABELS: Record<string, string> = {
   active: "Working",
@@ -143,197 +130,6 @@ const STATUS_LABELS: Record<string, string> = {
 
 function statusLabel(status: string): string {
   return STATUS_LABELS[status] ?? status;
-}
-
-/**
- * Where the pill slides open from: the box the mic and waveform took up when
- * you clicked start, keyed by session. Read once, by the pill that replaces them.
- */
-const expandFrom = new WeakMap<VoiceSession, { width: number; background: string }>();
-
-/**
- * Where the pill slides closed to: the same start box (mic plus waveform) and
- * the mic alone, for when you typed during the session and send is back. Kept
- * for the session's lifetime; the fallbacks are bb's default sizes.
- */
-const restBox = new WeakMap<VoiceSession, { both: number; mic: number; background: string }>();
-const REST_FALLBACK = { both: 96, mic: 32, background: "transparent" };
-
-function rememberExpandFrom(session: VoiceSession, button: HTMLElement, docked: boolean) {
-  const right = button.getBoundingClientRect().right;
-  // Docked, the mic sits left of the waveform and goes away with it, so start
-  // from its left edge too; then nothing else in the composer row moves.
-  // Undocked (fallback), the mic stays put, so the pill grows from the button.
-  const mic = docked ? button.closest("form")?.querySelector<HTMLElement>(MIC_BUTTON_SELECTOR) : null;
-  const left = mic?.getBoundingClientRect().width ? mic.getBoundingClientRect().left : button.getBoundingClientRect().left;
-  const background = getComputedStyle(button).backgroundColor;
-  expandFrom.set(session, { width: right - left, background });
-  restBox.set(session, {
-    both: right - left,
-    mic: mic?.getBoundingClientRect().width || REST_FALLBACK.mic,
-    background,
-  });
-}
-
-/**
- * The reverse of opening: shrink the pill rightward (right edge fixed) into the
- * box the mic and waveform (or just the mic, if send is showing) will take,
- * then hand over to them.
- */
-function useSlideClosed(
-  ref: React.RefObject<HTMLElement | null>,
-  session: VoiceSession,
-  closing: boolean,
-  toStart: boolean,
-  onClosed: () => void,
-) {
-  const done = useRef(onClosed);
-  done.current = onClosed;
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!closing) return;
-    if (!el) return void done.current();
-    const from = el.getBoundingClientRect().width;
-    for (const animation of el.getAnimations()) animation.cancel();
-    const rest = restBox.get(session) ?? REST_FALLBACK;
-    const to = toStart ? rest.both : rest.mic;
-    const clip = { overflow: "hidden", justifyContent: "flex-end" };
-    const animation = el.animate(
-      [
-        { ...clip, width: `${from}px` },
-        {
-          ...clip,
-          width: `${to}px`,
-          borderColor: "transparent",
-          backgroundColor: toStart ? rest.background : "transparent",
-        },
-      ],
-      {
-        duration: EXPAND_MS,
-        easing: "cubic-bezier(0.3, 0, 0.8, 0.15)",
-        fill: "forwards",
-      },
-    );
-    animation.onfinish = () => done.current();
-    return () => animation.cancel();
-  }, [ref, session, closing, toStart]);
-}
-
-/**
- * Slide the pill open leftward (its right edge stays put) from the start box,
- * then keep sliding as it changes width (status text, the mute button appearing)
- * instead of popping to the new size.
- */
-function useSlidingWidth(ref: React.RefObject<HTMLElement | null>, session: VoiceSession, shown: boolean) {
-  const last = useRef<number | null>(null);
-  const running = useRef<Animation | null>(null);
-  useLayoutEffect(() => {
-    const el = ref.current;
-    if (!shown || !el) {
-      last.current = null;
-      return;
-    }
-    const opening = last.current === null ? expandFrom.get(session) : undefined;
-    expandFrom.delete(session);
-    // Mid-slide, start from where it is now, not where the last slide began.
-    const current = running.current?.playState === "running" ? el.getBoundingClientRect().width : last.current;
-    running.current?.cancel();
-    running.current = null;
-    const to = el.getBoundingClientRect().width;
-    const from = opening?.width ?? current;
-    last.current = to;
-    if (from === null || Math.abs(to - from) < 1 || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    const clip = { overflow: "hidden", justifyContent: "flex-end" };
-    running.current = el.animate(
-      [
-        {
-          ...clip,
-          width: `${from}px`,
-          ...(opening
-            ? {
-                backgroundColor: opening.background,
-                borderColor: "transparent",
-              }
-            : {}),
-        },
-        { ...clip, width: `${to}px` },
-      ],
-      { duration: EXPAND_MS, easing: "cubic-bezier(0.2, 0, 0, 1)" },
-    );
-  });
-}
-
-function VoicePill({
-  session,
-  closing = false,
-  toStart = false,
-  onClosed = () => {},
-}: {
-  session: VoiceSession;
-  closing?: boolean;
-  toStart?: boolean;
-  onClosed?: () => void;
-}) {
-  const state = useVoiceState(session);
-  // While sliding closed, keep showing what the pill showed last.
-  const lastShown = useRef(state);
-  if (state.phase !== "off") lastShown.current = state;
-  const { phase, muted, caption, agentStatus } = closing && state.phase === "off" ? lastShown.current : state;
-  const pill = useRef<HTMLDivElement>(null);
-  useSlidingWidth(pill, session, state.phase !== "off");
-  useSlideClosed(pill, session, closing && state.phase === "off", toStart, onClosed);
-
-  if (phase === "off") return null;
-  const micActive = phase === "listening" || phase === "speaking";
-  // Errors are usually setup problems (no key, no connection plugin), so say
-  // what went wrong in the pill rather than only in a tooltip.
-  const status = phase === "error" ? caption || "Voice error" : muted && micActive ? "Muted" : LABELS[phase];
-  const detail = [agentStatus ? `Status: ${statusLabel(agentStatus)}` : "", caption].filter(Boolean).join("\n");
-
-  return (
-    <div
-      ref={pill}
-      data-voice-mode-pill=""
-      data-phase={phase}
-      data-muted={muted}
-      className={cn(
-        "voice-mode-pill inline-flex h-8 shrink-0 items-center gap-1 rounded-full border border-border/60 bg-state-hover pl-2.5 pr-1",
-        phase === "error"
-          ? "text-destructive"
-          : muted && micActive
-            ? "text-muted-foreground"
-            : phase === "speaking"
-              ? "text-sky-500"
-              : "text-foreground",
-      )}
-    >
-      <span role="status" aria-live="polite" title={detail || undefined} className="inline-flex items-center gap-2 pr-1">
-        {phase === "error" ? <Glyph name="alert" /> : <LevelWave session={session} phase={phase} muted={muted && micActive} />}
-        <span className={cn("text-xs font-medium text-foreground/80", phase === "error" && "max-w-72 truncate")}>{status}</span>
-      </span>
-      {micActive ? (
-        <button
-          type="button"
-          aria-label={muted ? "Unmute microphone" : "Mute microphone"}
-          aria-pressed={muted}
-          title={muted ? "Unmute microphone" : "Mute microphone (voice mode stays on)"}
-          onClick={() => session.setMuted(!muted)}
-          className={muted ? `${PILL_BUTTON} bg-background text-red-500` : PILL_BUTTON_IDLE}
-        >
-          <Glyph name={muted ? "mic-off" : "mic"} />
-        </button>
-      ) : null}
-      <button
-        type="button"
-        aria-label={phase === "error" ? "Dismiss voice mode error" : "End voice mode"}
-        title={phase === "error" ? caption || "Dismiss" : "End voice mode"}
-        onClick={() => void (phase === "error" ? session.dismissError() : session.stop())}
-        className={PILL_BUTTON_IDLE}
-      >
-        <Glyph name="x" />
-      </button>
-    </div>
-  );
 }
 
 /**
@@ -485,13 +281,11 @@ function useSendButtonLook(ref: React.RefObject<HTMLElement | null>) {
 
 function StartVoiceButton({
   session,
-  docked,
   newThread = false,
   selection = null,
   getSelection = null,
 }: {
   session: VoiceSession;
-  docked: boolean;
   newThread?: boolean;
   selection?: NewThreadVoiceSelection | null;
   getSelection?: (() => NewThreadVoiceSelection | null) | null;
@@ -512,8 +306,7 @@ function StartVoiceButton({
         ref={ref}
         type="button"
         aria-label="Start new voice chat"
-        onClick={(event) => {
-          rememberExpandFrom(session, event.currentTarget, docked);
+        onClick={() => {
           const liveSelection = getSelection ? getSelection() : selection;
           void session.start(newThread ? { selection: liveSelection } : undefined);
         }}
@@ -559,7 +352,7 @@ function ThreadComposerVoice({
   const { phase } = state;
   const navigate = useBbNavigate();
   // The first delegated task created a thread: move to it so the work is
-  // visible, while the same VoiceSession keeps running and keeps its pill.
+  // visible, while the same VoiceSession keeps running.
   const navigatedTo = useRef<string | null>(null);
   useEffect(() => {
     if (!newThread || !state.threadId || navigatedTo.current === state.threadId) return;
@@ -581,17 +374,6 @@ function ThreadComposerVoice({
     const timer = setTimeout(() => setUndocked(true), FALLBACK_AFTER_MS);
     return () => clearTimeout(timer);
   }, [host, inOverlay]);
-
-  // When a live session ends (end button, idle end, the socket closing), keep
-  // the pill up while it slides closed. Derived during render so the mic and
-  // waveform never flash in before the slide starts.
-  const [prevPhase, setPrevPhase] = useState(phase);
-  const [closing, setClosing] = useState(false);
-  if (phase !== prevPhase) {
-    setPrevPhase(phase);
-    setClosing(phase === "off" && isLive(prevPhase) && !matchMedia("(prefers-reduced-motion: reduce)").matches);
-  }
-  const showing = phase !== "off" || closing;
 
   // Layout effects from here down: retaining, placing the portal and flagging
   // the form must all land before the first paint. With plain effects a thread
@@ -665,8 +447,9 @@ function ThreadComposerVoice({
   }, [threadId, newThread, compactIndex, compactCount]);
 
   // Empty and idle: our waveform stands in for bb's send button. Live: the
-  // pill stands in for bb's mic (and for send, until you type).
-  const showStart = canStart && phase === "off" && !closing;
+  // full-screen stage replaces the composer controls.
+  const showing = phase !== "off";
+  const showStart = canStart && phase === "off";
   const hideSend = canStart && phase !== "error";
   useLayoutEffect(() => {
     const root = host?.closest("form");
@@ -676,28 +459,33 @@ function ThreadComposerVoice({
   }, [host, hideSend, showing]);
 
   const content = showStart ? (
-    <StartVoiceButton
-      session={session}
-      docked={!!host}
-      newThread={newThread}
-      selection={selection}
-      getSelection={getSelection}
-    />
-  ) : (
-    <VoicePill session={session} closing={closing} toStart={canStart && !!host} onClosed={() => setClosing(false)} />
-  );
-  // Without a composer slot to sit in, only a live session is worth showing
-  // (mute, end, back to the thread). Never inline from the app overlay: there
-  // it would draw unpositioned at the top of the app.
-  const inline = !inOverlay && (undocked || isLive(phase) || phase === "error" || closing);
+    <StartVoiceButton session={session} newThread={newThread} selection={selection} getSelection={getSelection} />
+  ) : null;
+  // The stage is a screen of its own, portalled to the body so no composer
+  // layout (or its overflow) clips it. Without a composer host there is no
+  // on-screen thread to sit on; the floating pill covers that case.
+  const detail = [state.agentStatus ? `Status: ${statusLabel(state.agentStatus)}` : "", state.caption]
+    .filter(Boolean)
+    .join("\n");
+  const stage =
+    hosted && showing ? (
+      createPortal(
+        <VoiceStage session={session} phase={phase} muted={state.muted} caption={state.caption} detail={detail} />,
+        document.body,
+      )
+    ) : null;
+  // Without a composer slot to sit in, only the start button is worth showing
+  // inline. Never inline from the app overlay: there it would draw unpositioned
+  // at the top of the app.
+  const inline = !inOverlay && undocked;
   return (
     <>
       <span ref={anchor} hidden />
+      {stage}
       {host ? createPortal(content, host) : inline ? content : null}
     </>
   );
 }
-
 /**
  * A slot of our own at the bottom of the sidebar's panel body, just above the
  * footer (the Settings / more menu), so the pill stays inside the panel's
@@ -783,7 +571,7 @@ function FloatingPill({
   // A session that fails while its thread is off screen says why here (the
   // session clears the error itself after a few seconds).
   const failed = phase === "error";
-  const status = failed ? caption || "Voice error" : muted && micActive ? "Muted" : LABELS[phase];
+  const status = failed ? caption || "Voice error" : muted && micActive ? "Muted" : VOICE_LABELS[phase];
   const detail = [agentStatus ? `Status: ${statusLabel(agentStatus)}` : "", caption].filter(Boolean).join("\n");
   const statusRow = (
     <span role="status" aria-live="polite" className="inline-flex min-w-0 items-center gap-2">

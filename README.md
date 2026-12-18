@@ -19,9 +19,10 @@ agent is done, and stops talking the moment you talk over it.
   settles, it hands the result back to the voice model to summarize aloud.
 - `app.tsx`, `session.ts`, `audio.ts` — the frontend. A composer action swaps
   bb's send button for the waveform while the composer is empty and the agent
-  is idle, and shows a
-  pill (live waveform, status, mute, end) in place of bb's mic while a session
-  runs. Mic capture is 24 kHz PCM with echo cancellation. It uses an AudioWorklet,
+  is idle. While a session runs, a full-screen voice stage takes over: one
+  centered orb that swells and lifts with the live audio level, a microphone
+  toggle below it, and a tap on the orb to end the chat (see `voice-stage.tsx`).
+  Mic capture is 24 kHz PCM with echo cancellation. It uses an AudioWorklet,
   or falls back to ScriptProcessor if the worklet cannot load. Playback stops
   immediately on barge-in.
 - `skills/voice-mode/SKILL.md` — tells the thread's agent how voice messages
@@ -227,13 +228,15 @@ drops silent frames after a 400 ms hangover. Silent frames do not reset the idle
   discussion transcript. Closing the session before the first task creates no
   thread. Double starts and retries reuse the created thread instead of
   spawning duplicates; a failed send/spawn is surfaced to the voice model and
-  pill.
+  the voice stage.
 - Talk normally. Ask for anything that needs the codebase and the voice model
   sends it to the agent; ask "is it done?" any time; say "stop" to stop the
   agent. If the agent stops to ask you something (a question or a
   permission), the voice tells you to answer it in bb.
-- Talk over the voice to interrupt it. The mute button keeps the session open
-  without sending your mic; the × ends it.
+- Talk over the voice to interrupt it. The microphone button below the orb
+  mutes and unmutes your mic while the session stays open; tapping the orb
+  ends the voice chat. The orb lifts and grows as you speak, turns blue while
+  the voice model talks, and greys out while your mic is muted.
 - Leave the thread (Settings, another thread) and the conversation keeps
   going in a pill at the bottom of the sidebar, above its footer (bottom-left
   of the window when the sidebar is collapsed): mute, end, or ↩ back to the
@@ -287,9 +290,10 @@ rules.
 - bb has no plugin slot for its send button or mic. Voice Mode finds them by
   bb's DOM markers (`[data-promptbox-send-menu]`,
   `button[aria-label="Start voice input"]`, `[data-promptbox-submit-group]`).
-  If a bb update changes them, the waveform and pill fall back to the
-  composer's plugin action slot beside bb's own buttons: less Codex-like, but
-  still there. bb's own send and dictation keep working either way.
+  If a bb update changes them, the waveform falls back to the composer's
+  plugin action slot beside bb's own buttons: less Codex-like, but still
+  there. The voice stage is a full-screen portal and does not depend on them.
+  bb's own send and dictation keep working either way.
 - One session at a time per bb server; starting one in another thread ends
   the first. The public SDK cannot create an empty thread, so on the new-thread
   screen the session stays local until the first real delegated task; there is

@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11-rei.4
+
+- Replace the live bottom pill (waveform bars, "Listening" text, mute and end) with a full-screen voice stage: one centered orb that swells and lifts with the live audio level (your mic while you talk, the voice model's voice while it speaks), a microphone toggle below it, and a tap on the orb to end the voice chat. The orb turns blue while the model speaks, greys out and settles while your mic is muted, and the status line spells out "Listening · microphone muted" / "Speaking · microphone muted". Error captions show in the stage and a tap on the orb dismisses them. Keyboard focus lands on the orb when the stage opens; reduced-motion and hidden-tab behavior match the old waveform. The sidebar/widget shown while the thread is off screen is unchanged.
+
 ## 0.3.11-rei.3
 
 - Keep the optional `[Voice Mode]` tag, replace the English task wrapper with readable conversation data, and contribute standing handoff/authority rules through BB agent instructions instead of repeating them in visible requests.
