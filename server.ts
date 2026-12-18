@@ -30,6 +30,8 @@
 // they say.
 import { chmod, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import { join } from "node:path";
+import { randomUUID } from "node:crypto";
+import { ConnectionClock, parseClientTiming, startupBreakdown, type ClientTiming } from "./connection-timing";
 import {
   PluginCliError,
   cliCommand,
@@ -252,7 +254,8 @@ export type ServerToBrowser =
 export type BrowserToServer =
   | { type: "AUDIO"; base64Data: string }
   | { type: "END" }
-  | { type: "INIT"; selection: NewThreadSelection };
+  | { type: "INIT"; selection: NewThreadSelection }
+  | { type: "CONNECTION_TIMING"; timing: ClientTiming };
 
 /** What a connection-providing plugin's `realtimeConnection` rpc returns. */
 const RealtimeConnection = z
@@ -656,6 +659,9 @@ export default async function plugin(bb: BbPluginApi) {
 
   // One live session per bb server: starting another ends the last.
   let endActiveSession: (() => void) | null = null;
+  // Bounded, process-local history. Completed summaries also go to plugin.log.
+  const timingHistory: Array<{ id: string; mode: "new" | "thread"; outcome: string;
+    server: Record<string, number>; client: ClientTiming | null }> = [];
 
   // Thread lifecycle events fire on transitions, so a turn that starts and
   // ends between two polls can't be missed. Registered once, routed by thread.
@@ -991,6 +997,23 @@ export default async function plugin(bb: BbPluginApi) {
         name: PLUGIN_ID,
         summary: "Read and change Voice Mode's settings.",
         commands: {
+          timings: cliCommand({
+            summary: "Show the last 10 connection startup timings (milliseconds, since plugin reload).",
+            options: { json: { type: "boolean", description: "Print numeric startup records as JSON." } },
+            run: ({ options }) => {
+              const records = timingHistory.map((r) => ({ ...r, durations: startupBreakdown(r.server, r.client) }));
+              if (options.json) return { exitCode: 0, stdout: `${JSON.stringify(records, null, 2)}\n` };
+              const lines = records.flatMap((r) => [
+                `${r.id} ${r.mode} ${r.outcome}`,
+                ...Object.entries(r.durations).map(([side, stages]) => {
+                  const values = Object.entries(stages).map(([stage, ms]) => `${stage}=${ms}ms`).join("  ");
+                  return `  ${side}: ${values || "pending / unavailable"}`;
+                }),
+              ]);
+              return { exitCode: 0, stdout: lines.length ? lines.join("\n") + "\n"
+                : "No startup measurements since plugin reload. Start Voice Mode on your device once.\n" };
+            },
+          }),
           config: cliCommand({
             summary: "Show every setting.",
             description: "The OpenAI API key shows as set or not set, never its value.",
@@ -1137,6 +1160,21 @@ export default async function plugin(bb: BbPluginApi) {
     let browser: { send(data: string): void; close(code?: number, reason?: string): void; readyState?: number } | null = null;
     let closed = false;
     let ready = false;
+    let timing = new ConnectionClock();
+    const timingRecord = { id: randomUUID(), mode: newThreadMode ? "new" as const : "thread" as const,
+      outcome: "connecting", server: {} as Record<string, number>, client: null as ClientTiming | null };
+    const mark = (stage: string) => {
+      if (closed) return;
+      timing.mark(stage);
+      timingRecord.server = timing.snapshot();
+    };
+    const logTiming = () => bb.log.info(`voice startup ${JSON.stringify(timingRecord)}`);
+    const measured = <T>(stage: string, pending: Promise<T>): Promise<T> => pending.then((value) => {
+      mark(stage);
+      return value;
+    });
+    let attempt = 0;
+    let clientReports = 0;
     // An agent turn is running that we'll report on when it settles.
     let awaitingResult = false;
     // The agent is stopped on a question or permission only the bb UI can answer.
@@ -1433,6 +1471,9 @@ export default async function plugin(bb: BbPluginApi) {
     }
     const shutdown = () => {
       if (closed) return;
+      mark("closed");
+      if (timingRecord.outcome === "connecting") timingRecord.outcome = "cancelled";
+      logTiming();
       // Best effort (toBrowser never throws). Everything after it runs whatever
       // state the browser socket is in: the upstream socket is a paid API.
       toBrowser({ type: "ENDED" });
@@ -1463,6 +1504,8 @@ export default async function plugin(bb: BbPluginApi) {
       }
     };
     const fail = (error: unknown) => {
+      timingRecord.outcome = "error";
+      mark("failed");
       const message = error instanceof Error ? error.message : String(error);
       bb.log.warn(`voice session ${threadId}: ${message}`);
       toBrowser({ type: "ERROR", message });
@@ -1887,7 +1930,10 @@ export default async function plugin(bb: BbPluginApi) {
         case "session.started":
           if (!ready) {
             ready = true;
+            mark("configured");
             toBrowser({ type: "READY", inputHz: SAMPLE_RATE, outputHz: SAMPLE_RATE, speechSensitivity });
+            mark("ready_sent");
+            logTiming();
             toBrowser({ type: "AGENT_STATUS", status: blocked ? "waiting for you" : startStatus });
             respondIfIdle();
           }
@@ -1974,16 +2020,20 @@ export default async function plugin(bb: BbPluginApi) {
       if (live) return onLiveEvent(event);
       switch (event.type) {
         case "session.created":
+          mark("session_created");
           break;
         case "session.updated":
           if (!ready) {
             ready = true;
+            mark("configured");
             // Thread context as a data item (no response, so nothing can act on it).
             toUpstream({
               type: "conversation.item.create",
               item: { type: "message", role: "user", content: [{ type: "input_text", text: startContext }] },
             });
             toBrowser({ type: "READY", inputHz: SAMPLE_RATE, outputHz: SAMPLE_RATE, speechSensitivity });
+            mark("ready_sent");
+            logTiming();
             toBrowser({ type: "AGENT_STATUS", status: blocked ? "waiting for you" : startStatus });
             respondIfIdle();
           }
@@ -2104,12 +2154,16 @@ export default async function plugin(bb: BbPluginApi) {
       delegation: DelegationChoice,
       canRetry: boolean,
     ) {
+      const currentAttempt = ++attempt;
+      mark(`upstream_${currentAttempt}_start`);
       live = connection.protocol === "openai-live";
       bb.log.info(`voice session ${threadId}: ${connection.source} connection${connection.model ? ` (${connection.model})` : ""}`);
       // Node's WebSocket (undici) takes headers in its init object.
       const socket = new WebSocket(connection.url, { headers: connection.headers } as unknown as string[]);
       upstream = socket;
-      socket.onopen = () =>
+      socket.onopen = () => {
+        if (closed || upstream !== socket) return;
+        mark(`upstream_${currentAttempt}_open`);
         toUpstream(
           live
             ? {
@@ -2163,11 +2217,14 @@ export default async function plugin(bb: BbPluginApi) {
             tool_choice: "auto",
           },
         });
+        mark(`upstream_${currentAttempt}_configured_sent`);
+      };
       // A connection plugin's cached credential can be revoked; if the
       // handshake fails before the session starts, ask it once for a fresh one.
       const retry = () => {
         if (!canRetry || ready || closed || upstream !== socket) return false;
         upstream = null;
+        mark("retry_start");
         resolveConnection(true)
           .then(async (fresh) => {
             const delegation = await resolveDelegation(fresh, pickedDelegationModel);
@@ -2229,6 +2286,7 @@ export default async function plugin(bb: BbPluginApi) {
     }
 
     async function start() {
+      mark("prepare_start");
       // Watch first, so a turn that changes state while we load is not missed.
       watchThread(threadId);
       const historyPending = (async () => {
@@ -2243,21 +2301,23 @@ export default async function plugin(bb: BbPluginApi) {
       // Start every read together and own rejections immediately: a fast setup
       // failure must not wait unhandled behind a slow thread read.
       const reads = Promise.all([
-        resolveConnection(),
-        loadSettings(),
-        loadModelSelection(),
-        bb.sdk.threads.get({ threadId }),
-        bb.sdk.threads.output({ threadId }),
-        historyPending,
-        pendingInteraction(threadId),
+        measured("connection_resolved", resolveConnection()),
+        measured("settings_done", loadSettings()),
+        measured("models_done", loadModelSelection()),
+        measured("thread_done", bb.sdk.threads.get({ threadId })),
+        measured("output_done", bb.sdk.threads.output({ threadId })),
+        measured("history_done", historyPending),
+        measured("interactions_done", pendingInteraction(threadId)),
       ]);
       reads.catch(() => {});
       const [connection, current, modelSelection, thread, { output }, history, pending] = await reads;
+      mark("reads_done");
       if (thread.status === "active" || thread.status === "starting") awaitingResult = true;
       if (pending === true) blocked = true;
       startStatus = thread.status;
       pickedDelegationModel = modelSelection.delegationModel;
       const delegation = await resolveDelegation(connection, pickedDelegationModel);
+      mark("delegation_done");
       if (closed) return;
       messageText = current.messageText === "rewritten" ? "rewritten" : "verbatim";
       speechSensitivity = current.speechSensitivity;
@@ -2285,16 +2345,19 @@ export default async function plugin(bb: BbPluginApi) {
     }
 
     async function startNewThread(chosen: NewThreadSelectionInput) {
-      const settingsPending = loadSettings();
-      const modelSelectionPending = loadModelSelection();
-      const connectionPending = resolveConnection();
+      mark("prepare_start");
+      const settingsPending = measured("settings_done", loadSettings());
+      const modelSelectionPending = measured("models_done", loadModelSelection());
+      const connectionPending = measured("connection_resolved", resolveConnection());
       const [connection, current, modelSelection] = await Promise.all([
         connectionPending,
         settingsPending,
         modelSelectionPending,
       ]);
+      mark("reads_done");
       pickedDelegationModel = modelSelection.delegationModel;
       const delegation = await resolveDelegation(connection, pickedDelegationModel);
+      mark("delegation_done");
       if (closed) return;
       messageText = current.messageText === "rewritten" ? "rewritten" : "verbatim";
       speechSensitivity = current.speechSensitivity;
@@ -2320,6 +2383,10 @@ export default async function plugin(bb: BbPluginApi) {
     return {
       onOpen(socket) {
         browser = socket;
+        timing = new ConnectionClock();
+        mark("socket_open");
+        timingHistory.push(timingRecord);
+        if (timingHistory.length > 10) timingHistory.shift();
         startedAt = Date.now();
         lastActivity = startedAt;
         idleTimer = setInterval(() => idleCheck(), IDLE_CHECK_MS);
@@ -2335,6 +2402,20 @@ export default async function plugin(bb: BbPluginApi) {
         try {
           message = JSON.parse(data) as BrowserToServer;
         } catch {
+          return;
+        }
+        if (message.type === "CONNECTION_TIMING") {
+          if (closed || clientReports >= 20 || data.length > 2048) return;
+          const parsed = parseClientTiming(message.timing);
+          if (!parsed) return;
+          clientReports++;
+          // Final startup outcomes cannot be overwritten by later/duplicate reports.
+          if (timingRecord.client && timingRecord.client.outcome !== "connecting") return;
+          timingRecord.client = parsed;
+          if (parsed.outcome !== "connecting") {
+            timingRecord.outcome = parsed.outcome;
+            logTiming();
+          }
           return;
         }
         if (message.type === "INIT") {

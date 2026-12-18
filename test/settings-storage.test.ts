@@ -368,7 +368,7 @@ describe("bb voice-mode config", () => {
   it("registers the command", async () => {
     const { harness } = await modernHost();
     expect(harness.registrations.cli?.name).toBe("voice-mode");
-    expect(harness.registrations.cli?.commands?.map((command) => command.name)).toEqual(["config", "config-set", "config-unset"]);
+    expect(harness.registrations.cli?.commands?.map((command) => command.name)).toEqual(["timings", "config", "config-set", "config-unset"]);
   });
 
   it("shows every setting and the models, and only whether a key is set", async () => {

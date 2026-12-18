@@ -391,15 +391,21 @@ async function createCaptureNode(
 /** Captures the mic at the session's input rate as PCM16 chunks. */
 // While muted the mic keeps running but sends digital silence, so the session
 // stays open and the server VAD still sees the end of any cut-off utterance.
-export async function startMic(sampleRate: number, isMuted: () => boolean, onChunk: (base64: string, rms: number) => void) {
+export async function startMic(sampleRate: number, isMuted: () => boolean, onChunk: (base64: string, rms: number) => void,
+  onStage?: (stage: "permission_granted" | "mic_context_created" | "capture_ready") => void) {
+  const mark = (stage: "permission_granted" | "mic_context_created" | "capture_ready") => {
+    try { onStage?.(stage); } catch { /* Observability must not affect audio or track cleanup. */ }
+  };
   const stream = await navigator.mediaDevices.getUserMedia({
     audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true },
   });
+  mark("permission_granted");
   // Past this point the mic is captured: release it if the rest of the setup fails.
   let ctx: AudioContext | null = null;
   let processor: Awaited<ReturnType<typeof createCaptureNode>>;
   try {
     ctx = new AudioContext({ sampleRate });
+    mark("mic_context_created");
     wake(ctx);
     const source = ctx.createMediaStreamSource(stream);
     processor = await createCaptureNode(ctx, (input) => {
@@ -416,6 +422,7 @@ export async function startMic(sampleRate: number, isMuted: () => boolean, onChu
       }
       onChunk(base64FromInt16(pcm), Math.sqrt(energy / input.length));
     });
+    mark("capture_ready");
     const sink = ctx.createGain();
     sink.gain.value = 0;
     source.connect(processor);

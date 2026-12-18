@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.14
+
+- Add bounded, privacy-safe startup measurements and `bb voice-mode timings [--json]`: local preflight/teardown, browser WebSocket, backend reads and connection metadata, each upstream handshake/retry, session configuration, READY, player setup, microphone permission/device acquisition and capture setup, and the transition to listening/speaking. Monotonic browser/server clocks are kept separate. The latest ten records stay in memory until plugin reload; numeric summaries are retained in plugin logs.
+- Keep audio initialization order, authorization, mute, interruption, cue timing and UI unchanged. No startup speedup is claimed: real device measurements are needed before choosing an optimization. Diagnostics failures cannot break capture/teardown; late upstream-open events from a replaced/closed socket are ignored.
+
 ## 0.3.11-rei.13
 
 - Connecting now shows only small particles moving clockwise on a circular path, without the sphere. Once the session is ready, the low-poly sphere grows from the centre over 420ms while the loader fades into its normal orbiting particles. This transition does not delay audio readiness. Errors retain the red sphere; reduced motion uses static loader dots and an immediate sphere, with no growth animation. Layout, click-to-stop, mute and exit animation are unchanged.

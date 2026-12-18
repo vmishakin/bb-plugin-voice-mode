@@ -181,6 +181,82 @@ async function startSession(options: SessionOptions) {
   return { harness, browser, toBrowser, bb };
 }
 
+describe("startup timings", () => {
+  it("keeps retries separate and ignores late events from a replaced socket", async () => {
+    const { harness, browser } = await startSession({ connectionPlugin: true });
+    const first = FakeUpstream.last!;
+    first.onerror?.();
+    await flush();
+    const second = FakeUpstream.last!;
+    expect(second).not.toBe(first);
+    first.open();
+    second.open();
+    second.emit({ type: "session.updated" });
+    const result = await harness.behavior.runCli(["timings", "--json"]);
+    const [record] = JSON.parse(result.stdout);
+    expect(record.server.upstream_1_open).toBeUndefined();
+    expect(record.server.retry_start).toEqual(expect.any(Number));
+    expect(record.server.upstream_2_start).toEqual(expect.any(Number));
+    expect(record.server.upstream_2_open).toEqual(expect.any(Number));
+    expect(record.durations.server.upstream_2_handshake).toEqual(expect.any(Number));
+    expect(first.sent).toEqual([]);
+    await browser.close();
+    await harness.lifecycle.dispose();
+  });
+
+  it("retains only ten records and never contacts a provider for diagnostic-only cancellations", async () => {
+    const { harness } = await createHost({ connectionPlugin: true });
+    for (let i = 0; i < 12; i++) {
+      const browser = await harness.experimental_openWebSocket("/session?mode=new");
+      await browser.close();
+    }
+    const result = await harness.behavior.runCli(["timings", "--json"]);
+    const records = JSON.parse(result.stdout);
+    expect(records).toHaveLength(10);
+    expect(new Set(records.map((r: { id: string }) => r.id)).size).toBe(10);
+    expect(records.every((r: { outcome: string }) => r.outcome === "cancelled")).toBe(true);
+    expect(FakeUpstream.last).toBeNull();
+    await harness.lifecycle.dispose();
+  });
+  it("separates preparation, upstream handshake and configuration; accepts bounded browser timings", async () => {
+    const { harness, browser } = await startSession({ connectionPlugin: true });
+    const upstream = FakeUpstream.last!;
+    upstream.open();
+    upstream.emit({ type: "session.created" });
+    upstream.emit({ type: "session.updated" });
+    await browser.receive(JSON.stringify({ type: "CONNECTION_TIMING", timing: {
+      marks: { ready: 123, player_ready: 150, mic_ready: 600, live: 600 }, outcome: "connected",
+    } }));
+    const result = await harness.behavior.runCli(["timings", "--json"]);
+    expect(result.exitCode).toBe(0);
+    const [record] = JSON.parse(result.stdout);
+    expect(record.id).toMatch(/^[a-f0-9-]{36}$/);
+    expect(record.server).toMatchObject({ socket_open: expect.any(Number), prepare_start: expect.any(Number),
+      reads_done: expect.any(Number), connection_resolved: expect.any(Number), settings_done: expect.any(Number),
+      models_done: expect.any(Number), thread_done: expect.any(Number), output_done: expect.any(Number),
+      history_done: expect.any(Number), interactions_done: expect.any(Number), upstream_1_start: expect.any(Number), upstream_1_open: expect.any(Number),
+      session_created: expect.any(Number), configured: expect.any(Number), ready_sent: expect.any(Number) });
+    expect(record.client).toEqual({ marks: { ready: 123, player_ready: 150, mic_ready: 600, live: 600 }, outcome: "connected" });
+    expect(result.stdout).not.toContain("proxy-token");
+    expect(result.stdout).not.toContain("Fix the build");
+    await browser.close();
+    await harness.lifecycle.dispose();
+  });
+
+  it("ignores arbitrary telemetry and reports cancellation without contacting upstream for new-thread mode", async () => {
+    const { harness } = await createHost({ connectionPlugin: true });
+    const browser = await harness.experimental_openWebSocket("/session?mode=new");
+    await browser.receive(JSON.stringify({ type: "CONNECTION_TIMING", timing: { marks: { secret: 5 }, outcome: "connected" } }));
+    await browser.close();
+    const result = await harness.behavior.runCli(["timings", "--json"]);
+    const [record] = JSON.parse(result.stdout);
+    expect(record.outcome).toBe("cancelled");
+    expect(record.client).toBeNull();
+    expect(FakeUpstream.last).toBeNull();
+    await harness.lifecycle.dispose();
+  });
+});
+
 describe("legacy realtime model migration", () => {
   it.each([undefined, "gpt-realtime-2"])("does not write a picker for %s", async (model) => {
     const { bb, harness } = createFakePluginHost({ settings: model ? { model } : {} });

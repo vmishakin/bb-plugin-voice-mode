@@ -267,6 +267,35 @@ it("resumes a suspended playback context and leaves a running one alone", async 
   expect(resume).toHaveBeenCalledTimes(2);
 });
 
+it.each([false, true])("reports capture stages without changing mute, cleanup or capture when observer throws=%s", async (throws) => {
+  const stages: string[] = [];
+  const stop = vi.fn();
+  const close = vi.fn(async () => {});
+  const { Context, state } = scriptContext();
+  vi.stubGlobal("navigator", { mediaDevices: { getUserMedia: async () => ({ getTracks: () => [{ stop }] }) } });
+  vi.stubGlobal("AudioContext", class extends Context {
+    close = close;
+    createMediaStreamSource() { return { connect() {} }; }
+    createGain() { return { gain: { value: 1 }, connect() {} }; }
+  });
+  let muted = false;
+  const chunks = vi.fn();
+  const end = await startMic(RATE, () => muted, chunks, (stage) => {
+    stages.push(stage);
+    if (throws) throw new Error("diagnostics unavailable");
+  });
+  expect(stages).toEqual(["permission_granted", "mic_context_created", "capture_ready"]);
+  const frame = { inputBuffer: { getChannelData: () => new Float32Array(1024).fill(0.5) } };
+  state.processor!.onaudioprocess!(frame);
+  expect(chunks.mock.calls.at(-1)?.[1]).toBe(0.5);
+  muted = true;
+  state.processor!.onaudioprocess!(frame);
+  expect(chunks.mock.calls.at(-1)?.[1]).toBe(0);
+  await end();
+  expect(stop).toHaveBeenCalledOnce();
+  expect(close).toHaveBeenCalledOnce();
+});
+
 it("releases the mic and its context when setup fails after permission", async () => {
   const stop = vi.fn();
   const close = vi.fn(() => Promise.resolve());

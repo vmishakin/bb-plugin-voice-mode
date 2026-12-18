@@ -86,6 +86,17 @@ supplies the session; otherwise the OpenAI API key is used. The voice model
 can be `gpt-realtime-*` or GPT-Live (`gpt-live-*`). Either way, only the
 user's own words trigger a send.
 
+For slow Connecting, read `bb voice-mode timings` (or `--json`) after one
+user-started session on the affected device. It reports the latest ten startup
+records since reload; `bb plugin logs voice-mode` retains numeric `voice startup`
+summaries with correlation IDs. Browser and server clocks are independent:
+`ready_wait` overlaps server preparation/handshake/configuration. Do not add them
+or subtract milestones across clocks. Missing measurements are unknown, not zero.
+Retry handshakes and cancelled/error starts are separate. No credentials or
+conversation text enter these diagnostic records. Engine-ready/client-reported
+listening does not prove hardware audibility or microphone quality. Do not launch
+paid sessions without permission, and do not claim a speedup from synthetic tests.
+
 For false interruptions from rustling, set `speechSensitivity` to `low` in
 Voice & behavior or with `bb voice-mode config set speechSensitivity low`,
 then restart voice chat. Values are `low`, `medium` (default), and `high`.

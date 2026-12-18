@@ -43,6 +43,48 @@ agent is done, and stops talking the moment you talk over it.
   and that its final message is read back.
 - `test/` — backend tests against a fake host and a fake Realtime socket.
 
+## Connection startup timings
+
+Run `bb voice-mode timings` after starting voice chat on the device that feels slow.
+It shows durations in milliseconds for the latest ten connections since plugin
+reload. `bb voice-mode timings --json` also includes raw milestones and a random
+per-connection correlation ID. Completed/configured/closed numeric snapshots are
+logged as `voice startup` in `bb plugin logs voice-mode`, so they survive a reload
+subject to the host's log retention. No transcript, token, endpoint or thread ID
+is included in these new diagnostic records.
+
+| Duration | What it measures |
+| --- | --- |
+| client `previous_teardown` | Start gesture through local preflight and releasing previous sessions, before browser WS creation |
+| client `browser_ws` | Browser WS creation to open (includes remote transport) |
+| client `ready_wait` | Browser WS open to receiving backend READY; overlaps server work below |
+| server `init_wait` | Accepting browser WS to setup start (new-thread INIT transport/validation) |
+| server `preparation` | Settings, connection metadata, thread context and delegation reads to upstream WS creation |
+| server `upstream_1_handshake`, `upstream_2_handshake` | Each upstream WS creation to open; retries stay separate |
+| server `retry_resolution` | Refresh through the existing connection plugin plus delegation resolution |
+| server `configuration` | Sending session.update/session.start to receiving session.updated/session.started |
+| client `player` | Playback context/engine setup, including AudioWorklet loading or fallback |
+| client `mic_permission` | getUserMedia, including permission prompt and acquiring the device |
+| client `mic_setup` | Capture context/engine setup after getUserMedia resolves |
+| client `total` | Start gesture to listening/speaking, without waiting for the sphere animation |
+
+Raw server milestones include completion of each parallel preparation read;
+subtract `prepare_start` to inspect them, but do not sum overlapping reads.
+Browser and server use **independent monotonic clocks**; never subtract a server
+milestone from a browser milestone, or add `ready_wait` to the server breakdown.
+Unavailable stages are omitted rather than reported as zero. Cancelled/error
+connections remain separate from successful ones. Client milestones/outcomes
+are browser-reported; engine-ready does not prove audible playback, a resumed
+AudioContext or a working physical microphone. An older client can leave client
+timings unavailable. Cancelling before the browser WS opens cannot upload client
+measurements. Values are bounded to one hour, twelve allowlisted client stages,
+and at most twenty accepted startup reports per connection.
+
+This release measures startup; it does not change capture scheduling, cache
+credentials, share audio contexts, or claim a measured speedup. Refresh the app
+once after updating, then start Voice Mode normally once on the affected device.
+Do not start a billable realtime session solely for diagnostics without approval.
+
 ## Setup
 
 Pick one in **Settings → Plugins → Voice Mode**, under **Connection** (or with

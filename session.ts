@@ -7,6 +7,7 @@ import { Player, startMic } from "./audio";
 import { SPEECH_DETECTION } from "./speech-detection";
 import { newThreadInitSelection, newThreadSelectionProblem, type NewThreadVoiceSelection } from "./new-thread";
 import { playConnectCue, playDisconnectCue, primeCues } from "./sounds";
+import { ConnectionClock, type ClientTimingStage, type TimingOutcome } from "./connection-timing";
 
 const PLUGIN_ID = "voice-mode";
 const BARGE_IN_QUIET_CHUNKS = 2;
@@ -136,6 +137,7 @@ export class VoiceSession {
     // click, click plus shortcut) must not open a second socket, and a stop()
     // during the wait must cancel this one.
     if (this.owner) return;
+    const timing = new ConnectionClock();
     // Browsers only allow audio after a gesture: warm the cue context now, in
     // the click that starts the session.
     primeCues();
@@ -164,6 +166,8 @@ export class VoiceSession {
       muted: false,
       threadId: this.newThread ? null : this.threadId || null,
     });
+    timing.mark("teardown_done");
+    timing.mark("socket_start");
     const ws = new WebSocket(sessionUrl(this.threadId, this.newThread));
     let stopMic: (() => Promise<void>) | null = null;
     let player: Player | null = null;
@@ -174,9 +178,25 @@ export class VoiceSession {
     const send = (message: BrowserToServer) => {
       if (ws.readyState === WebSocket.OPEN) ws.send(JSON.stringify(message));
     };
+    let timingOutcome: TimingOutcome = "connecting";
+    const reportTiming = () => {
+      // Diagnostics are best effort and must never fail capture/teardown.
+      try { send({ type: "CONNECTION_TIMING", timing: { marks: timing.snapshot(), outcome: timingOutcome } }); } catch { /* closing */ }
+    };
+    const mark = (stage: ClientTimingStage) => {
+      if (ended || timingOutcome !== "connecting") return;
+      timing.mark(stage);
+      reportTiming();
+    };
+    const finishTiming = (outcome: TimingOutcome) => {
+      if (timingOutcome !== "connecting") return;
+      timingOutcome = outcome;
+      reportTiming();
+    };
     ws.onopen = () => {
-      if (ended || !this.newThread) return;
-      send({ type: "INIT", selection: selection ?? {} } as BrowserToServer);
+      if (ended) return;
+      if (this.newThread) send({ type: "INIT", selection: selection ?? {} } as BrowserToServer);
+      mark("socket_open");
     };
     let ending: Promise<void> | null = null;
     const cleanup = (next: Phase = "off"): Promise<void> => {
@@ -197,6 +217,7 @@ export class VoiceSession {
     };
     const release = async (next: Phase) => {
       const wasLive = isLive(this.state.phase);
+      finishTiming(next === "error" ? "error" : "cancelled");
       ended = true;
       bargeInActive = false;
       quietChunks = 0;
@@ -232,10 +253,12 @@ export class VoiceSession {
       switch (message.type) {
         case "READY": {
           readyReceived = true;
+          mark("ready");
           // Older backends omit the setting: retain their original local behavior.
           const detection = SPEECH_DETECTION[message.speechSensitivity ?? "high"] ?? SPEECH_DETECTION.high;
           let unavailable = "Audio playback unavailable";
           try {
+            mark("player_start");
             const output = new Player(message.outputHz);
             player = output;
             this.player = output;
@@ -256,8 +279,10 @@ export class VoiceSession {
             };
             await output.ready;
             if (ended) break;
+            mark("player_ready");
 
             unavailable = "Microphone unavailable";
+            mark("mic_start");
             stopMic = await startMic(message.inputHz, () => this.state.muted, (base64Data, rms) => {
               if (ended) return;
               send({ type: "AUDIO", base64Data });
@@ -272,13 +297,16 @@ export class VoiceSession {
                   bargeInActive = false;
                 }
               }
-            });
+            }, mark);
             // The user may have ended the session while the permission prompt was open.
             if (ended) {
               await stopMic();
               break;
             }
+            mark("mic_ready");
             this.set({ phase: output.playing ? "speaking" : "listening" });
+            timing.mark("live");
+            finishTiming("connected");
             playConnectCue();
           } catch (error) {
             if (ended) break;

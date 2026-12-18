@@ -91,6 +91,59 @@ async function start(speechSensitivity?: "low" | "medium" | "high") {
   return { session, receive, receiveAudio, playback, activate, say, close };
 }
 
+it("reports client startup milestones without starting the mic before READY", async () => {
+  const { session, browser, receive } = await connect();
+  expect(audio.startMic).not.toHaveBeenCalled();
+  await receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
+  const reports = browser.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === "CONNECTION_TIMING");
+  expect(reports.at(-1)?.timing).toMatchObject({ outcome: "connected", marks: {
+    teardown_done: expect.any(Number), socket_start: expect.any(Number), ready: expect.any(Number),
+    player_start: expect.any(Number), player_ready: expect.any(Number), mic_start: expect.any(Number),
+    mic_ready: expect.any(Number), live: expect.any(Number),
+  } });
+  expect(reports.length).toBeLessThan(20);
+  await session.stop();
+});
+
+it("does not let a failed telemetry send break listening or cleanup", async () => {
+  const { session, browser, receive } = await connect();
+  browser.send.mockImplementation((raw) => {
+    if (JSON.parse(raw).type === "CONNECTION_TIMING") throw new Error("socket backpressure");
+  });
+  await receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
+  expect(session.state.phase).toBe("listening");
+  await session.stop();
+  expect(session.state.phase).toBe("off");
+});
+
+it("reports permission failure without including error text in timing records", async () => {
+  const { session, browser, receive } = await connect();
+  audio.startMic.mockRejectedValueOnce(new Error("private error details"));
+  await receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
+  const reports = browser.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === "CONNECTION_TIMING");
+  expect(reports.at(-1)?.timing.outcome).toBe("error");
+  expect(reports.at(-1)?.timing.marks.live).toBeUndefined();
+  expect(JSON.stringify(reports)).not.toContain("private error details");
+  expect(session.state.phase).toBe("error");
+});
+
+it("reports cancelled startup and ignores late permission completion, releasing its mic", async () => {
+  const { session, browser, receive } = await connect();
+  let grant!: (stop: () => Promise<void>) => void;
+  audio.startMic.mockImplementationOnce(() => new Promise((resolve) => { grant = resolve; }));
+  const starting = receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
+  await flush();
+  await session.stop();
+  const stop = vi.fn(async () => {});
+  grant(stop);
+  await starting;
+  expect(stop).toHaveBeenCalledOnce();
+  expect(session.state.phase).toBe("off");
+  const reports = browser.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === "CONNECTION_TIMING");
+  expect(reports.at(-1)?.timing.outcome).toBe("cancelled");
+  expect(reports.at(-1)?.timing.marks.live).toBeUndefined();
+});
+
 it("ignores quiet rustling and brief clicks at low sensitivity but still allows sustained speech to interrupt", async () => {
   const { session, receiveAudio, activate, say } = await start("low");
   await receiveAudio("reply");
