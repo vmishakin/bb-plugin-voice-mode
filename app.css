@@ -100,6 +100,9 @@
   -webkit-backdrop-filter: blur(18px);
   box-shadow: 0 12px 36px color-mix(in srgb, var(--background) 55%, transparent);
   pointer-events: none;
+  /* Centre over the chat column, not the whole window: bb's sidebar pushes
+     the composer right of the window centre, so shift by its offset. */
+  transform: translateX(calc((var(--vm-composer-left, 0px) - var(--vm-composer-right, 0px)) / 2));
   animation: voice-mode-stage-in 180ms ease-out;
 }
 

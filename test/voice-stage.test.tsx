@@ -190,15 +190,23 @@ describe("VoiceStage", () => {
     expect(document.activeElement).not.toBe(orb());
   });
 
-  it("sits just above the composer input and follows its height", () => {
+  it("sits just above the composer input, follows its height, and centres over the chat column", () => {
     const composer = document.body.appendChild(document.createElement("form"));
-    const rect = vi.spyOn(composer, "getBoundingClientRect").mockReturnValue({ top: 640 } as DOMRect);
+    const rect = vi
+      .spyOn(composer, "getBoundingClientRect")
+      .mockReturnValue({ top: 640, left: 300, right: 500 } as DOMRect);
     render("listening", false, "", composer);
     const stage = container.querySelector<HTMLElement>("[data-voice-mode-stage]")!;
     expect(stage.style.getPropertyValue("--vm-above-input")).toBe(`${window.innerHeight - 640}px`);
-    rect.mockReturnValue({ top: 560 } as DOMRect);
+    // bb's sidebar pushes the composer right of the window centre; the panel
+    // shifts by the difference between its left and right margins.
+    expect(stage.style.getPropertyValue("--vm-composer-left")).toBe("300px");
+    expect(stage.style.getPropertyValue("--vm-composer-right")).toBe(`${window.innerWidth - 500}px`);
+    rect.mockReturnValue({ top: 560, left: 250, right: 520 } as DOMRect);
     act(() => window.dispatchEvent(new Event("resize")));
     expect(stage.style.getPropertyValue("--vm-above-input")).toBe(`${window.innerHeight - 560}px`);
+    expect(stage.style.getPropertyValue("--vm-composer-left")).toBe("250px");
+    expect(stage.style.getPropertyValue("--vm-composer-right")).toBe(`${window.innerWidth - 520}px`);
     composer.remove();
   });
 

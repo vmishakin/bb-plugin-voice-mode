@@ -88,14 +88,26 @@ export function VoiceStage({
     const el = stage.current;
     if (!el || !composer) return;
     const place = () => {
-      const viewport =
+      const rect = composer.getBoundingClientRect();
+      const viewportH =
         typeof window.innerHeight === "number" && Number.isFinite(window.innerHeight) ? window.innerHeight : 0;
-      const above = Math.max(0, viewport - composer.getBoundingClientRect().top);
+      const viewportW =
+        typeof window.innerWidth === "number" && Number.isFinite(window.innerWidth) ? window.innerWidth : 0;
+      const above = Math.max(0, viewportH - (Number.isFinite(rect.top) ? rect.top : 0));
       el.style.setProperty("--vm-above-input", `${Math.round(above)}px`);
+      // The chat column (and its composer) sits to the right of bb's sidebar,
+      // so centring the panel in the window leaves it off-centre over the
+      // thread. Shift it by the composer's own offset from the window centre.
+      const left = Number.isFinite(rect.left) ? Math.max(0, rect.left) : 0;
+      const right = Number.isFinite(rect.right) ? Math.max(0, viewportW - rect.right) : 0;
+      el.style.setProperty("--vm-composer-left", `${Math.round(left)}px`);
+      el.style.setProperty("--vm-composer-right", `${Math.round(right)}px`);
     };
     place();
     const resize = typeof ResizeObserver === "function" ? new ResizeObserver(place) : null;
     resize?.observe(composer);
+    const pane = composer.closest<HTMLElement>("[data-thread-window]");
+    if (pane) resize?.observe(pane);
     window.addEventListener("resize", place);
     return () => {
       resize?.disconnect();

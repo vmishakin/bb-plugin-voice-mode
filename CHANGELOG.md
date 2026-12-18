@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.10
+
+- Centre the voice panel over the chat column instead of the whole window: bb's sidebar pushes the thread and its composer right of the window centre, so the panel looked off-centre. `VoiceStage` now measures the composer's left/right edges and shifts the panel by half the difference between its left and right margins (`--vm-composer-left` / `--vm-composer-right`), and re-measures on composer and thread-pane resize (sidebar collapse) and window resize. Mobile/centred composers are unchanged (offset 0).
+
+
 ## 0.3.11-rei.9
 
 - Replace the scaling CSS orb with a low-poly 3D sphere drawn on a small 2D canvas (`voice-orb.tsx`; subdivided icosahedron, 80 even triangles — round silhouette, no outline, soft specular). It spins clockwise from left to right (around the vertical axis like a planet): slow in silence, fast while someone talks, with small particles orbiting around it (behind and in front of the sphere).
