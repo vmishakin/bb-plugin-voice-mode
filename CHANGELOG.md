@@ -1,5 +1,10 @@
 # Changelog
 
+## 0.3.11-rei.6
+
+- Make the microphone mute/unmute button larger: 68px with a 28px icon (was 46px / 20px; 60px / 25px on narrow screens), about 1.5x. The panel's column gap is slightly tighter (8px) to keep it compact; the orb is unchanged and the panel still sits 14px above the composer.
+
+
 ## 0.3.11-rei.5
 
 - The voice stage is no longer a full-screen modal. It is now a compact translucent panel just above the composer, measured from the composer form's top edge (so it never covers the input and follows the input as it grows), with the orb and mic toggle inside. The layer ignores pointer events, so the thread above stays visible, scrollable, selectable and clickable — only the orb and the mic button take clicks. Removed the dialog semantics and the autofocus (the panel no longer steals focus from the thread). Status, hints, captions, mute states and the orb animation are unchanged.
