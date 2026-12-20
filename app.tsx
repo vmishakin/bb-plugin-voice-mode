@@ -39,6 +39,8 @@ import { LevelWave } from "./level-wave";
 import { VOICE_LABELS } from "./voice-stage";
 import { VoiceStagePresence } from "./voice-stage-presence";
 import { setCuesEnabled } from "./sounds";
+import { installMicrophoneGuard } from "./microphone-guard";
+import { toast } from "sonner";
 import { mountSidebarSlot } from "./sidebar-slot";
 import { useCompactHosts } from "./use-compact-hosts";
 import {
@@ -759,7 +761,14 @@ export default definePluginApp((app) => {
   app.contentScripts.register({
     id: "voice-mode-cleanup",
     mount() {
-      return () => void stopAllSessions();
+      let disposed = false;
+      const cleanupGuard = installMicrophoneGuard((message) => {
+        if (!disposed) toast(message, { id: "voice-mode-microphone" });
+      });
+      return async () => {
+        disposed = true;
+        await Promise.all([stopAllSessions(), cleanupGuard()]);
+      };
     },
   });
 });

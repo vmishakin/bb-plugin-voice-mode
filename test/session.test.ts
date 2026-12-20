@@ -3,6 +3,10 @@ import type { ServerToBrowser } from "../server";
 import { BARGE_IN_CHUNKS } from "../audio";
 import { VoiceSession } from "../session";
 
+const guard = vi.hoisted(() => ({ acquire: vi.fn(), release: vi.fn() }));
+vi.mock("../microphone-guard", () => ({ acquireVoiceMicrophone: guard.acquire }));
+guard.acquire.mockImplementation(async () => guard.release);
+
 const audio = vi.hoisted(() => ({
   enqueue: vi.fn(),
   interrupt: vi.fn(),
@@ -105,6 +109,30 @@ it("reports client startup milestones without starting the mic before READY", as
   await session.stop();
 });
 
+it("does not open a voice connection when the microphone guard refuses a dictation conflict", async () => {
+  guard.acquire.mockResolvedValueOnce(null);
+  const { session, browser } = await connect();
+  expect(browser).toBeUndefined();
+  expect(session.state.phase).toBe("off");
+  expect(audio.startMic).not.toHaveBeenCalled();
+});
+
+it("keeps its microphone ownership until late permission completion has released capture", async () => {
+  const { session, receive } = await connect();
+  let grant!: (stop: () => Promise<void>) => void;
+  audio.startMic.mockImplementationOnce(() => new Promise((resolve) => { grant = resolve; }));
+  const starting = receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
+  await flush();
+  const stopping = session.stop();
+  await flush();
+  expect(guard.release).not.toHaveBeenCalled();
+  const stop = vi.fn(async () => {});
+  grant(stop);
+  await Promise.all([starting, stopping]);
+  expect(stop).toHaveBeenCalledOnce();
+  expect(guard.release).toHaveBeenCalledOnce();
+});
+
 it("does not let a failed telemetry send break listening or cleanup", async () => {
   const { session, browser, receive } = await connect();
   browser.send.mockImplementation((raw) => {
@@ -133,10 +161,10 @@ it("reports cancelled startup and ignores late permission completion, releasing 
   audio.startMic.mockImplementationOnce(() => new Promise((resolve) => { grant = resolve; }));
   const starting = receive({ type: "READY", inputHz: 24000, outputHz: 24000 });
   await flush();
-  await session.stop();
+  const stopping = session.stop();
   const stop = vi.fn(async () => {});
   grant(stop);
-  await starting;
+  await Promise.all([starting, stopping]);
   expect(stop).toHaveBeenCalledOnce();
   expect(session.state.phase).toBe("off");
   const reports = browser.send.mock.calls.map(([raw]) => JSON.parse(raw)).filter((m) => m.type === "CONNECTION_TIMING");

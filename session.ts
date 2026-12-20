@@ -8,6 +8,7 @@ import { SPEECH_DETECTION } from "./speech-detection";
 import { newThreadInitSelection, newThreadSelectionProblem, type NewThreadVoiceSelection } from "./new-thread";
 import { playConnectCue, playDisconnectCue, primeCues } from "./sounds";
 import { ConnectionClock, type ClientTimingStage, type TimingOutcome } from "./connection-timing";
+import { acquireVoiceMicrophone } from "./microphone-guard";
 
 const PLUGIN_ID = "voice-mode";
 const BARGE_IN_QUIET_CHUNKS = 2;
@@ -157,6 +158,12 @@ export class VoiceSession {
     // This session's previous run may still be letting go of the mic and its player.
     await this.stopping;
     if (this.owner !== run) return;
+    const releaseOwnership = await acquireVoiceMicrophone(() => this.stop(), () => this.owner !== run);
+    if (!releaseOwnership || this.owner !== run) {
+      releaseOwnership?.();
+      if (this.owner === run) this.owner = 0;
+      return;
+    }
     if (this.errorTimer) clearTimeout(this.errorTimer);
     this.errorTimer = null;
     this.set({
@@ -168,8 +175,17 @@ export class VoiceSession {
     });
     timing.mark("teardown_done");
     timing.mark("socket_start");
-    const ws = new WebSocket(sessionUrl(this.threadId, this.newThread));
+    let ws: WebSocket;
+    try { ws = new WebSocket(sessionUrl(this.threadId, this.newThread)); }
+    catch {
+      releaseOwnership();
+      this.owner = 0;
+      this.set({ phase: "error", caption: "Could not open the Voice Mode connection" });
+      this.armErrorTimer();
+      return;
+    }
     let stopMic: (() => Promise<void>) | null = null;
+    let micPending: Promise<void> | null = null;
     let player: Player | null = null;
     let ended = false;
     let readyReceived = false;
@@ -228,8 +244,12 @@ export class VoiceSession {
       ws.close();
       const closePlayer = player?.close();
       if (this.player === player) this.player = null;
+      // Releasing ownership must wait out a permission prompt/capture setup.
+      // Otherwise the next window can capture before this late stream is stopped.
+      await micPending?.catch(() => {});
       await stopMic?.();
       await closePlayer;
+      releaseOwnership();
       // A restart that claimed the session during the awaits above owns the
       // state now. One that was cancelled while it waited does not: then this
       // run still has to put the phase back, or the pill stays up with no session.
@@ -283,7 +303,7 @@ export class VoiceSession {
 
             unavailable = "Microphone unavailable";
             mark("mic_start");
-            stopMic = await startMic(message.inputHz, () => this.state.muted, (base64Data, rms) => {
+            micPending = startMic(message.inputHz, () => this.state.muted, (base64Data, rms) => {
               if (ended) return;
               send({ type: "AUDIO", base64Data });
               this.micLevel = rms;
@@ -297,10 +317,10 @@ export class VoiceSession {
                   bargeInActive = false;
                 }
               }
-            }, mark);
+            }, mark).then((stop) => { stopMic = stop; });
+            await micPending;
             // The user may have ended the session while the permission prompt was open.
             if (ended) {
-              await stopMic();
               break;
             }
             mark("mic_ready");

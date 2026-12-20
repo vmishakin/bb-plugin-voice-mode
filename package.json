@@ -1,6 +1,6 @@
 {
   "name": "bb-plugin-voice-mode",
-  "version": "0.3.11-rei.14",
+  "version": "0.3.11-rei.15",
   "type": "module",
   "private": true,
   "description": "Talk to a bb thread hands-free: full-duplex, interruptible realtime voice that hands work to the thread's agent.",
@@ -26,6 +26,7 @@
     ]
   },
   "dependencies": {
+    "sonner": "1.7.4",
     "zod": "^4.6.7"
   },
   "devDependencies": {
@@ -38,10 +39,10 @@
     "cron-parser": "^5.10.2",
     "hono": "^4.13.16",
     "jsdom": "^31.1.0",
-    "typescript": "^5.7.0",
-    "vitest": "^4.1.11",
     "react": "^19.3.0",
-    "react-dom": "^19.3.0"
+    "react-dom": "^19.3.0",
+    "typescript": "^5.7.0",
+    "vitest": "^4.1.11"
   },
   "keywords": [
     "bb-plugin"

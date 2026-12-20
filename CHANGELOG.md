@@ -1,5 +1,11 @@
 # Changelog
 
+## 0.3.11-rei.15
+
+- Coordinate the microphone across Voice Mode windows and threaded native dictation without changing BB core or browser audio APIs. A Voice Mode start (button or shortcut) asks the previous Voice Mode in any window to release the microphone and waits for its teardown; a failed or timed-out release keeps the microphone blocked with an error.
+- The first native dictation click while a Voice Mode is active only releases it, with a hint to click again; the second reaches BB unchanged. While native recording is active, new Voice Mode connections are blocked with a clear message. Native recording is never stopped, replayed, cancelled, downloaded or submitted by this guard; no audio, transcript or thread identifiers cross the coordination channel.
+- Native starts made by shortcuts are detected once BB's recording controls appear; the guard stops only our Voice Mode then. Releases wait for a late microphone permission/capture and page unload stops local voice. Existing settings, audio scheduling, realtime models and UI styling are unchanged. Dictation control detection remains tied to BB's composer markup and needs live regression checks after BB upgrades.
+
 ## 0.3.11-rei.14
 
 - Add bounded, privacy-safe startup measurements and `bb voice-mode timings [--json]`: local preflight/teardown, browser WebSocket, backend reads and connection metadata, each upstream handshake/retry, session configuration, READY, player setup, microphone permission/device acquisition and capture setup, and the transition to listening/speaking. Monotonic browser/server clocks are kept separate. The latest ten records stay in memory until plugin reload; numeric summaries are retained in plugin logs.
