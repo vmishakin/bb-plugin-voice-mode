@@ -3,7 +3,7 @@ import { MicrophoneOwner, type OwnerEnvironment } from "../microphone-owner";
 
 // Browser-origin fixtures: independent windows, shared storage, asynchronous
 // messages and the FIFO exclusive Web Locks semantics used by the guard.
-function origin() {
+function origin(onQuery?: () => Promise<void>) {
   const data = new Map<string, string>();
   const storage = {
     get length() { return data.size; },
@@ -15,7 +15,11 @@ function origin() {
   const held = new Set<string>();
   const queues = new Map<string, Promise<unknown>>();
   const locks = {
-    query: async () => ({ held: [...held].map((name) => ({ name })), pending: [] }),
+    query: async () => {
+      const snapshot = { held: [...held].map((name) => ({ name })), pending: [] };
+      await onQuery?.();
+      return snapshot;
+    },
     request: (name: string, run: () => Promise<unknown>) => {
       const previous = queues.get(name) ?? Promise.resolve();
       const next = previous.catch(() => {}).then(async () => {
@@ -100,4 +104,42 @@ it("clears a pending claim if native dictation appears during a handoff", async 
   expect(await pending).toBeNull();
   expect(b.owner.hasVoice()).toBe(false);
   c.owner.setDictation(false);
+});
+
+it("prunes a crashed window's dictation record but keeps a live window's", async () => {
+  const browser = setup();
+  const b = browser.window("b");
+  const live = browser.window("live");
+  live.owner.setDictation(true);
+  await vi.waitFor(() => expect(browser.held.has("voice-mode:microphone:window:live")).toBe(true));
+  browser.data.set("voice-mode:microphone:state:dead", JSON.stringify({
+    id: "dead", voice: null, dictation: true, requestedAt: 0,
+  }));
+  expect(b.owner.hasDictation()).toBe(true);
+  expect(await b.owner.hasLiveDictation()).toBe(true);
+  expect(browser.data.has("voice-mode:microphone:state:dead")).toBe(false);
+  expect(browser.data.has("voice-mode:microphone:state:live")).toBe(true);
+  expect(live.owner.hasDictation()).toBe(true);
+  live.owner.setDictation(false);
+  expect(await b.owner.hasLiveDictation()).toBe(false);
+});
+
+it("does not prune an owner that appears while locks are being queried", async () => {
+  let browser!: ReturnType<typeof origin>;
+  let c: ReturnType<ReturnType<typeof origin>["window"]> | null = null;
+  let raced = false;
+  browser = origin(async () => {
+    if (raced) return;
+    raced = true;
+    c = browser.window("c");
+    c.owner.setDictation(true);
+    await vi.waitFor(() => expect(browser.held.has("voice-mode:microphone:window:c")).toBe(true));
+  });
+  origins.push(browser);
+  const b = browser.window("b");
+  expect(await b.owner.hasLiveDictation()).toBe(true);
+  expect(c).not.toBeNull();
+  expect(c!.owner.hasDictation()).toBe(true);
+  expect(browser.data.has("voice-mode:microphone:state:c")).toBe(true);
+  c!.owner.setDictation(false);
 });

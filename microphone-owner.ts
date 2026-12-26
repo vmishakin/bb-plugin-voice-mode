@@ -69,17 +69,29 @@ export class MicrophoneOwner {
   }
 
   private async liveStates(): Promise<State[]> {
+    // Snapshot records before querying locks: an owner that publishes while the
+    // query is in flight is absent from the lock snapshot, so pruning it would
+    // drop a live owner. Only records known before the query may be pruned.
+    const before = this.states();
+    const beforeIds = new Set(before.map((state) => state.id));
     const snapshot = await this.env.locks.query();
     const held = new Set([...(snapshot.held ?? []), ...(snapshot.pending ?? [])].map((lock) => lock.name));
-    const states = this.states();
-    for (const state of states) if (!held.has(PRESENCE + state.id)) this.env.storage.removeItem(STATE + state.id);
-    return states.filter((state) => held.has(PRESENCE + state.id));
+    for (const state of before) if (!held.has(PRESENCE + state.id)) this.env.storage.removeItem(STATE + state.id);
+    return this.states().filter((state) => !beforeIds.has(state.id) || held.has(PRESENCE + state.id));
   }
 
   /** Synchronous click gate. A stale record causes one safe blocked click;
    * the asynchronous handoff then prunes it using Web Locks. */
   hasVoice(): boolean { return this.states().some((state) => state.voice !== null); }
   hasDictation(): boolean { return this.states().some((state) => state.dictation); }
+
+  /** Async dictation check behind the click gate: prunes records left by
+   * crashed windows and reports whether a live window still dictates. Query
+   * failures fail closed so callers keep the gate blocked. */
+  async hasLiveDictation(): Promise<boolean> {
+    try { return (await this.liveStates()).some((state) => state.dictation); }
+    catch { return true; }
+  }
   setDictation(recording: boolean) { this.dictation = recording; this.publish(); }
 
   private clear(claim: VoiceClaim) {

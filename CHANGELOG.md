@@ -1,5 +1,9 @@
 # Changelog
 
+## 0.3.11-rei.16
+
+- Clear stale dictation claims after a tab closes. Preserve live and newly opened tabs, and never replay a blocked click.
+
 ## 0.3.11-rei.15
 
 - Coordinate the microphone across Voice Mode windows and threaded native dictation without changing BB core or browser audio APIs. A Voice Mode start (button or shortcut) asks the previous Voice Mode in any window to release the microphone and waits for its teardown; a failed or timed-out release keeps the microphone blocked with an error.

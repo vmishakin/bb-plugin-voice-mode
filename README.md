@@ -1,5 +1,7 @@
 # bb-plugin-voice-mode
 
+If a recording tab crashed, the first dictation click checks whether it is still active. Click again after the microphone is free. The plugin never replays a blocked click.
+
 Talk to a bb thread hands-free. When a thread's composer is empty, or on the
 new-thread compose screen, the send button becomes a waveform: click it and
 you are in a full-duplex voice chat. On the new-thread screen the thread is

@@ -1,4 +1,4 @@
-import { MicrophoneOwner, DICTATION_BUSY, MIC_UNAVAILABLE } from "./microphone-owner";
+import { MicrophoneOwner, DICTATION_BUSY, MIC_FREE, MIC_UNAVAILABLE } from "./microphone-owner";
 
 // Deliberately isolated BB-0.51 DOM adapter, not an interception of browser audio
 // APIs. These controls are shared by the builtin composer and voice textareas.
@@ -11,6 +11,8 @@ export function mountDictationGuard(owner: MicrophoneOwner, doc: Document, notic
   let recorded = false;
   let last = false;
   let releasing: Promise<unknown> | null = null;
+  let checking: Promise<void> | null = null;
+  let disposed = false;
   let timer: ReturnType<typeof setTimeout> | null = null;
   const publish = (active: boolean) => {
     if (active === last) return;
@@ -49,7 +51,19 @@ export function mountDictationGuard(owner: MicrophoneOwner, doc: Document, notic
         }
         return;
       }
-      if (owner.hasDictation()) { block(event); notice(DICTATION_BUSY); return; }
+      if (owner.hasDictation()) {
+        block(event);
+        notice(DICTATION_BUSY);
+        // A crashed tab leaves a stale synchronous record. Confirm against
+        // live windows asynchronously; the block stays safe and the click is
+        // never replayed, the user clicks again after the ready notice.
+        if (!checking) {
+          checking = owner.hasLiveDictation().then((live) => {
+            if (!live && !disposed) notice(MIC_FREE);
+          }).catch(() => {}).finally(() => { checking = null; });
+        }
+        return;
+      }
       // Publish before BB's click handler runs: a simultaneous Voice Mode start
       // in another window must see the pending permission/capture request too.
       intent = true;
@@ -63,6 +77,7 @@ export function mountDictationGuard(owner: MicrophoneOwner, doc: Document, notic
   observer.observe(doc.body, { childList: true, subtree: true, attributes: true, attributeFilter: ["aria-label"] });
   sync();
   return () => {
+    disposed = true;
     doc.removeEventListener("click", click, true);
     observer.disconnect();
     if (timer) clearTimeout(timer);
